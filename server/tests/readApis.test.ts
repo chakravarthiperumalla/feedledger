@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../src/app.js';
+import { todayLocal } from '../src/routes/entries.js';
 import { resetDb } from './helpers/db.js';
 
 const app = createApp();
@@ -85,7 +86,10 @@ describe('GET /api/dashboard', () => {
   beforeEach(resetDb);
 
   it("reports today's sales, collections and total outstanding", async () => {
-    const today = new Date().toISOString().slice(0, 10);
+    // Must match how the dashboard decides "today": the LOCAL calendar date, not the
+    // UTC one. Using toISOString() here made this test fail between midnight and
+    // 05:30 IST, when UTC is still on the previous day.
+    const today = todayLocal();
     const a = await customer('కిరణ్', 'Kiran');
     const b = await customer('రాము', 'Ramu');
     await request(app).post('/api/entries')
