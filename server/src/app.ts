@@ -6,6 +6,9 @@ import { ledgerRouter } from './routes/ledger.js';
 import { indexRouter } from './routes/indexLadder.js';
 import { searchRouter } from './routes/search.js';
 import { dashboardRouter } from './routes/dashboard.js';
+import { productsRouter } from './routes/products.js';
+import { settingsRouter } from './routes/settings.js';
+import { backupRouter } from './routes/backup.js';
 import { errorHandler } from './lib/errors.js';
 
 export function createApp() {
@@ -18,6 +21,9 @@ export function createApp() {
   app.use('/api', indexRouter);
   app.use('/api', searchRouter);
   app.use('/api', dashboardRouter);
+  app.use('/api', productsRouter);
+  app.use('/api', settingsRouter);
+  app.use('/api', backupRouter);
   app.use(errorHandler);
   return app;
 }

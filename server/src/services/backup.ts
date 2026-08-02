@@ -1,0 +1,70 @@
+import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { AppError } from '../lib/errors.js';
+
+const PREFIX = 'feedledger-';
+
+/** 2026-08-02T193000 — sorts chronologically as a filename. */
+function stamp(now: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return (
+    `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}` +
+    `T${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
+  );
+}
+
+/** Newest first. */
+export function listBackups(backupDir: string): string[] {
+  if (!backupDir || !existsSync(backupDir)) return [];
+  return readdirSync(backupDir)
+    .filter((f) => f.startsWith(PREFIX) && f.endsWith('.db'))
+    .sort()
+    .reverse();
+}
+
+/**
+ * Pick a filename for this snapshot that never collides with one already on disk.
+ * Two backups taken in the same wall-clock second would otherwise share a stamp()
+ * and the second copyFileSync would silently clobber the first ("Backup Now" clicked
+ * twice, or a manual run landing in the same second as the startup run). Collisions
+ * get a zero-padded counter appended directly to the digit run (no separator) so the
+ * plain name still sorts before it lexically -- '.' (0x2E) < '0'-'9' (0x30-0x39) -- and
+ * listBackups() keeps ordering later-created snapshots ahead of earlier ones even
+ * when their second-resolution stamps are identical.
+ */
+function reserveTarget(backupDir: string, now: Date): string {
+  const base = `${PREFIX}${stamp(now)}`;
+  let candidate = join(backupDir, `${base}.db`);
+  let n = 1;
+  while (existsSync(candidate)) {
+    n += 1;
+    candidate = join(backupDir, `${base}${String(n).padStart(2, '0')}.db`);
+  }
+  return candidate;
+}
+
+/**
+ * Snapshot the SQLite file. Called on startup and once a day — the whole business
+ * lives in one file, so this is the cheapest insurance available.
+ */
+export async function runBackup(opts: {
+  dbPath: string;
+  backupDir: string;
+  keep?: number;
+  now?: Date;
+}): Promise<string> {
+  const { dbPath, backupDir, keep = 14, now = new Date() } = opts;
+  if (!backupDir) {
+    throw new AppError(400, 'No backup folder is set. Choose one in Settings.', 'NO_BACKUP_DIR');
+  }
+  if (!existsSync(dbPath)) throw new AppError(500, 'Database file not found', 'NO_DB');
+
+  mkdirSync(backupDir, { recursive: true });
+  const target = reserveTarget(backupDir, now);
+  copyFileSync(dbPath, target);
+
+  for (const old of listBackups(backupDir).slice(keep)) {
+    rmSync(join(backupDir, old), { force: true });
+  }
+  return target;
+}
