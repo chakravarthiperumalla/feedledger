@@ -1,0 +1,215 @@
+import { z } from 'zod';
+import type { Prisma, LedgerEntry as PrismaLedgerEntry } from '@prisma/client';
+import { prisma } from '../lib/prisma.js';
+import { AppError, notFound } from '../lib/errors.js';
+import { multiplyPaise, toPaise } from '../../../shared/money.js';
+import { computeBalance, splitAmount, type EntryType, type LedgerRow } from './ledger.js';
+import { createCustomer, customerInput } from './customers.js';
+import { parseBody } from '../lib/validate.js';
+
+/**
+ * customerInput carries a .refine() (it's a ZodEffects, not a ZodObject), so it has no
+ * .partial(). Describe the "new customer" shape independently instead: every field the
+ * customer form accepts, all optional here because an entry supplies its own date/name
+ * fallbacks below. The object gets re-validated through customerInput itself (via
+ * parseBody) before it reaches createCustomer, so it is held to the same rules as a
+ * customer created through POST /api/customers.
+ */
+const newCustomerInput = z.object({
+  nameTe: z.string().trim().optional(),
+  nameEn: z.string().trim().optional(),
+  mobile: z.string().trim().optional(),
+  village: z.string().trim().optional(),
+  mandal: z.string().trim().optional(),
+  district: z.string().trim().optional(),
+  gstin: z.string().trim().optional(),
+  notes: z.string().trim().optional(),
+  openingBalance: z.number().optional(),
+  openingBalanceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
+});
+
+export const entryInput = z
+  .object({
+    customerId: z.number().int().positive().optional(),
+    newCustomer: newCustomerInput.optional(),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a YYYY-MM-DD date'),
+    type: z.enum(['SALE', 'PAYMENT', 'OPENING', 'ADJUSTMENT']),
+    invoiceNo: z.string().trim().optional(),
+    productId: z.number().int().positive().optional(),
+    bags: z.number().int().nonnegative().optional(),
+    weightKg: z.number().int().nonnegative().optional(),
+    rate: z.number().nonnegative().optional(),
+    amount: z.number().optional(),
+    paymentMode: z.enum(['CASH', 'UPI', 'BANK', 'CHEQUE']).optional(),
+    remarks: z.string().trim().optional(),
+    confirmDuplicate: z.boolean().default(false),
+  })
+  .refine((v) => v.customerId !== undefined || v.newCustomer !== undefined, {
+    message: 'An entry needs a customer',
+    path: ['customerId'],
+  })
+  .refine((v) => v.amount !== undefined || (v.bags !== undefined && v.rate !== undefined), {
+    message: 'Give an amount, or bags and a rate',
+    path: ['amount'],
+  });
+
+export type EntryInput = z.infer<typeof entryInput>;
+
+/** Invoice series restarts each calendar year: FL-2026-0001. */
+export async function nextInvoiceNo(tx: Prisma.TransactionClient, date: string): Promise<string> {
+  const year = date.slice(0, 4);
+  const counter = await tx.counter.upsert({
+    where: { key: `invoice-${year}` },
+    update: { value: { increment: 1 } },
+    create: { key: `invoice-${year}`, value: 1 },
+  });
+  return `FL-${year}-${String(counter.value).padStart(4, '0')}`;
+}
+
+/** Amount in paise: given directly, or bags x rate. */
+function resolveAmount(input: EntryInput, bagWeightKg: number | null): {
+  amount: number;
+  rate: number | null;
+  weightKg: number | null;
+} {
+  const rate = input.rate === undefined ? null : toPaise(input.rate);
+  if (input.amount !== undefined) {
+    return { amount: toPaise(input.amount), rate, weightKg: input.weightKg ?? null };
+  }
+  const bags = input.bags ?? 0;
+  const amount = multiplyPaise(rate ?? 0, bags);
+  const weightKg = input.weightKg ?? (bagWeightKg !== null ? bags * bagWeightKg : null);
+  return { amount, rate, weightKg };
+}
+
+/** Turn a Prisma LedgerEntry row into the pure LedgerRow shape computeBalance/sortEntries expect. */
+export function toLedgerRow(row: PrismaLedgerEntry): LedgerRow {
+  return {
+    id: row.id,
+    date: row.date,
+    type: row.type as EntryType,
+    debit: row.debit,
+    credit: row.credit,
+    voidedAt: row.voidedAt,
+  };
+}
+
+/** Recompute the cached balance from every entry the customer has. */
+async function refreshBalance(tx: Prisma.TransactionClient, customerId: number) {
+  const customer = await tx.customer.findUnique({ where: { id: customerId } });
+  if (!customer) throw notFound('Customer');
+  const rows = await tx.ledgerEntry.findMany({ where: { customerId } });
+  const currentBalance = computeBalance(customer.openingBalance, rows.map(toLedgerRow));
+  return tx.customer.update({ where: { id: customerId }, data: { currentBalance } });
+}
+
+/**
+ * The critical path. Creates the customer if needed, writes the entry, refreshes
+ * the balance, bumps the invoice counter and remembers the product rate -- all in
+ * one transaction, so a failure leaves nothing behind.
+ */
+export async function saveEntry(input: EntryInput) {
+  return prisma.$transaction(async (tx) => {
+    let customerId = input.customerId;
+    if (!customerId) {
+      const newCustomer = input.newCustomer ?? {};
+      const parsedCustomer = parseBody(customerInput, {
+        nameTe: newCustomer.nameTe ?? '',
+        nameEn: newCustomer.nameEn ?? '',
+        mobile: newCustomer.mobile,
+        village: newCustomer.village,
+        mandal: newCustomer.mandal,
+        district: newCustomer.district,
+        gstin: newCustomer.gstin,
+        notes: newCustomer.notes,
+        openingBalance: newCustomer.openingBalance ?? 0,
+        openingBalanceDate: newCustomer.openingBalanceDate ?? input.date,
+        status: newCustomer.status ?? 'ACTIVE',
+      });
+      const created = await createCustomer(tx, parsedCustomer);
+      customerId = created.id;
+    } else {
+      const exists = await tx.customer.findUnique({ where: { id: customerId } });
+      if (!exists) throw notFound('Customer');
+    }
+
+    const product = input.productId
+      ? await tx.feedProduct.findUnique({ where: { id: input.productId } })
+      : null;
+    if (input.productId && !product) throw notFound('Product');
+    const { amount, rate, weightKg } = resolveAmount(input, product?.bagWeightKg ?? null);
+
+    if (!input.confirmDuplicate) {
+      const duplicate = await tx.ledgerEntry.findFirst({
+        where: { customerId, date: input.date, amount, type: input.type },
+      });
+      if (duplicate) {
+        throw new AppError(
+          409,
+          'The same amount was already entered for this customer today',
+          'DUPLICATE',
+        );
+      }
+    }
+
+    const { debit, credit } = splitAmount(input.type as EntryType, amount);
+    const invoiceNo =
+      input.invoiceNo ?? (input.type === 'SALE' ? await nextInvoiceNo(tx, input.date) : null);
+
+    const entry = await tx.ledgerEntry.create({
+      data: {
+        customerId,
+        date: input.date,
+        type: input.type,
+        invoiceNo,
+        productId: input.productId ?? null,
+        bags: input.bags ?? null,
+        weightKg,
+        rate,
+        amount,
+        debit,
+        credit,
+        paymentMode: input.paymentMode ?? null,
+        remarks: input.remarks ?? null,
+      },
+    });
+
+    if (product && rate !== null && rate > 0) {
+      await tx.feedProduct.update({ where: { id: product.id }, data: { lastRate: rate } });
+    }
+
+    const customer = await refreshBalance(tx, customerId);
+    return { entry, customer };
+  });
+}
+
+/** Strike a row through: mark it voided and append the entry that cancels it. */
+export async function voidEntry(id: number) {
+  return prisma.$transaction(async (tx) => {
+    const original = await tx.ledgerEntry.findUnique({ where: { id } });
+    if (!original) throw notFound('Entry');
+    if (original.voidedAt) throw new AppError(400, 'This entry is already voided', 'ALREADY_VOID');
+
+    const marked = await tx.ledgerEntry.update({
+      where: { id },
+      data: { voidedAt: new Date() },
+    });
+
+    const reversal = await tx.ledgerEntry.create({
+      data: {
+        customerId: original.customerId,
+        date: original.date,
+        type: 'ADJUSTMENT',
+        amount: original.amount,
+        debit: original.credit,
+        credit: original.debit,
+        reversalOfId: original.id,
+        remarks: `Reversal of ${original.invoiceNo ?? `entry ${original.id}`}`,
+      },
+    });
+
+    await refreshBalance(tx, original.customerId);
+    return { original: marked, reversal };
+  });
+}
