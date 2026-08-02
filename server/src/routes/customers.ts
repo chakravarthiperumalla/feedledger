@@ -5,6 +5,7 @@ import { AppError, notFound } from '../lib/errors.js';
 import { parseBody } from '../lib/validate.js';
 import { compareNames, englishSection, teluguSection } from '../services/indexing.js';
 import { completeNames, customerInput, createCustomer, hasUsableName, NAMELESS_MESSAGE } from '../services/customers.js';
+import { refreshBalance } from '../services/entries.js';
 import { toPaise } from '../../../shared/money.js';
 
 export const customersRouter = Router();
@@ -99,18 +100,25 @@ customersRouter.patch('/customers/:id', async (req, res, next) => {
     }
     const { nameTe, nameEn } = completeNames(mergedNameTe, mergedNameEn);
 
-    const updated = await prisma.customer.update({
-      where: { id },
-      data: {
-        ...input,
-        ...(input.openingBalance !== undefined
-          ? { openingBalance: toPaise(input.openingBalance) }
-          : {}),
-        nameTe,
-        nameEn,
-        sectionTe: teluguSection(nameTe),
-        sectionEn: englishSection(nameEn),
-      },
+    // currentBalance is a cache of openingBalance + entries. openingBalance can change
+    // here, so the update and the recompute must commit together -- run both in one
+    // transaction, and always recompute (not just when openingBalance is present in the
+    // patch) so the cache can never drift from the ledger, no matter what changes.
+    const updated = await prisma.$transaction(async (tx) => {
+      await tx.customer.update({
+        where: { id },
+        data: {
+          ...input,
+          ...(input.openingBalance !== undefined
+            ? { openingBalance: toPaise(input.openingBalance) }
+            : {}),
+          nameTe,
+          nameEn,
+          sectionTe: teluguSection(nameTe),
+          sectionEn: englishSection(nameEn),
+        },
+      });
+      return refreshBalance(tx, id);
     });
     res.json(updated);
   } catch (e) {

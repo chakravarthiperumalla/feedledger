@@ -135,6 +135,48 @@ describe('PATCH /api/customers/:id', () => {
     expect(res.body.nameTe.length).toBeGreaterThan(0);
     expect(res.body.sectionTe).toBe(teluguSection(res.body.nameTe));
   });
+
+  it('recomputes currentBalance from the new openingBalance plus existing entries, matching the ledger closing balance', async () => {
+    const created = await request(app).post('/api/customers').send({
+      nameTe: 'కిరణ్', nameEn: 'Kiran', openingBalance: 1000, openingBalanceDate: '2026-08-01',
+    });
+    expect(created.body.currentBalance).toBe(100000); // opening only, no entries yet
+
+    await request(app).post('/api/entries')
+      .send({ customerId: created.body.id, date: '2026-08-02', type: 'SALE', amount: 2000 });
+    await request(app).post('/api/entries')
+      .send({ customerId: created.body.id, date: '2026-08-03', type: 'PAYMENT', amount: 500 });
+
+    const res = await request(app).patch(`/api/customers/${created.body.id}`)
+      .send({ openingBalance: 5000 });
+    expect(res.status).toBe(200);
+    expect(res.body.openingBalance).toBe(500000);
+    // new opening 500000 + sale 200000 - payment 50000 = 650000.
+    // A fix that merely copied the new opening balance across (currentBalance: 500000)
+    // would fail this -- it must actually re-sum the entries.
+    expect(res.body.currentBalance).toBe(650000);
+
+    const ledger = await request(app).get(`/api/customers/${created.body.id}/ledger`);
+    expect(ledger.body.closingBalance).toBe(res.body.currentBalance);
+  });
+
+  it('leaves currentBalance correct and unchanged when the patch does not touch openingBalance', async () => {
+    const created = await request(app).post('/api/customers').send({
+      nameTe: 'కిరణ్', nameEn: 'Kiran', openingBalance: 1000, openingBalanceDate: '2026-08-01',
+    });
+    await request(app).post('/api/entries')
+      .send({ customerId: created.body.id, date: '2026-08-02', type: 'SALE', amount: 2000 });
+
+    const before = await request(app).get(`/api/customers/${created.body.id}`);
+    expect(before.body.currentBalance).toBe(300000); // 100000 opening + 200000 sale
+
+    const res = await request(app).patch(`/api/customers/${created.body.id}`)
+      .send({ village: 'Bhimavaram' });
+    expect(res.status).toBe(200);
+    expect(res.body.village).toBe('Bhimavaram');
+    expect(res.body.openingBalance).toBe(before.body.openingBalance);
+    expect(res.body.currentBalance).toBe(before.body.currentBalance);
+  });
 });
 
 describe('customer id validation', () => {

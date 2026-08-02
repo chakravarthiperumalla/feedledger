@@ -102,8 +102,15 @@ export function toLedgerRow(row: PrismaLedgerEntry): LedgerRow {
   };
 }
 
-/** Recompute the cached balance from every entry the customer has. */
-async function refreshBalance(tx: Prisma.TransactionClient, customerId: number) {
+/**
+ * Recompute the cached balance from every entry the customer has.
+ *
+ * The only function in the codebase allowed to write Customer.currentBalance --
+ * exported so routes/customers.ts can reuse it too (PATCH changes openingBalance,
+ * which the cache is derived from, so it must go through the same recompute rather
+ * than a second, possibly-diverging implementation).
+ */
+export async function refreshBalance(tx: Prisma.TransactionClient, customerId: number) {
   const customer = await tx.customer.findUnique({ where: { id: customerId } });
   if (!customer) throw notFound('Customer');
   const rows = await tx.ledgerEntry.findMany({ where: { customerId } });
