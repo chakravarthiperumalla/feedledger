@@ -59,6 +59,39 @@ describe('runBackup', () => {
     expect(listBackups(backupDir)[0]).toBe(secondName);
   });
 
+  // Not from the brief: the task calls out that overlapping runBackup calls -- the
+  // daily/startup hook firing while the owner clicks "Backup Now" -- can both reserve
+  // the same filename, since reserveTarget() picks a name synchronously but the write
+  // is awaited. Two genuinely concurrent calls (started together, not sequentially
+  // awaited like the test above) must still land on two distinct files.
+  it('serializes overlapping concurrent calls so they never reserve the same filename', async () => {
+    const backupDir = join(dir, 'backups');
+    const now = new Date(2026, 7, 1, 12, 0, 0);
+    let started = 0;
+    const strategy = async (_src: string, target: string) => {
+      started += 1;
+      const label = `CALL ${started}`;
+      // Simulate a real, slow write (like VACUUM INTO hitting disk) so there is an
+      // actual window during which a second call could interleave if runBackup were
+      // not serialized.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      writeFileSync(target, label);
+    };
+
+    const call1 = runBackup({ dbPath, backupDir, now, snapshot: strategy });
+    const call2 = runBackup({ dbPath, backupDir, now, snapshot: strategy });
+    const [first, second] = await Promise.all([call1, call2]);
+
+    expect(first).not.toBe(second);
+    const files = readdirSync(backupDir);
+    expect(files).toHaveLength(2);
+
+    const firstContent = readFileSync(first, 'utf8');
+    const secondContent = readFileSync(second, 'utf8');
+    expect(new Set([firstContent, secondContent]).size).toBe(2);
+    expect([firstContent, secondContent].sort()).toEqual(['CALL 1', 'CALL 2']);
+  });
+
   it('delegates the actual snapshot to the injected strategy', async () => {
     const backupDir = join(dir, 'backups');
     const calls: Array<{ dbPath: string; target: string }> = [];
@@ -144,6 +177,45 @@ describe('runBackup with the real Prisma-backed VACUUM INTO strategy', () => {
       expect(found).not.toBeNull();
       expect(found?.nameEn).toBe('Vacuum Test Customer');
       expect(found?.openingBalance).toBe(123400);
+    } finally {
+      await snapshotClient?.$disconnect();
+      rmSync(snapshotDir, { recursive: true, force: true });
+    }
+  });
+
+  // Not from the brief: vacuumSnapshot escapes the target path for a SQLite string
+  // literal by doubling single quotes. That logic was previously unverified by any
+  // test, and an apostrophe in a Windows path is realistic (e.g. "Shop's PC"). This
+  // pins it down with a real directory name containing one, using the real
+  // Prisma-backed VACUUM INTO strategy end to end.
+  it('backs up successfully into a directory whose name contains an apostrophe', async () => {
+    const snapshotDir = mkdtempSync(join(tmpdir(), "feedledger-shop's-pc-"));
+    let snapshotClient: PrismaClient | undefined;
+    try {
+      const customer = await prisma.customer.create({
+        data: {
+          nameTe: 'అపాస్ట్రఫీ టెస్ట్',
+          nameEn: 'Apostrophe Test Customer',
+          pageNumber: 2,
+          sectionTe: 'అ',
+          sectionEn: 'A',
+          openingBalance: 55500,
+          openingBalanceDate: '2026-08-02',
+          currentBalance: 55500,
+        },
+      });
+
+      const file = await runBackup({ dbPath: DB_PATH, backupDir: snapshotDir, snapshot: vacuumSnapshot });
+
+      expect(existsSync(file)).toBe(true);
+
+      const snapshotUrl = `file:${file.replace(/\\/g, '/')}`;
+      snapshotClient = new PrismaClient({ datasources: { db: { url: snapshotUrl } } });
+      const found = await snapshotClient.customer.findUnique({ where: { id: customer.id } });
+
+      expect(found).not.toBeNull();
+      expect(found?.nameEn).toBe('Apostrophe Test Customer');
+      expect(found?.openingBalance).toBe(55500);
     } finally {
       await snapshotClient?.$disconnect();
       rmSync(snapshotDir, { recursive: true, force: true });

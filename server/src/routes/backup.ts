@@ -27,6 +27,10 @@ export const DB_PATH = resolve(process.cwd(), 'prisma/feedledger.db');
  * exactly what we want: `reserveTarget` in the service already guarantees
  * the filename is unused, so a collision here would mean something else is
  * wrong and should surface as a clear error rather than silently clobber.
+ *
+ * The first parameter (`dbPath`) is intentionally unused: `VACUUM INTO` operates on
+ * this connection's already-open database rather than taking a source path, so there
+ * is nothing to read it from -- this is not an oversight.
  */
 export const vacuumSnapshot: SnapshotStrategy = async (_dbPath, target) => {
   const escaped = target.replace(/'/g, "''");

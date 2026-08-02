@@ -58,10 +58,39 @@ function copySnapshot(dbPath: string, target: string): void {
 }
 
 /**
+ * Serializes calls to runBackup(): each invocation is chained onto this promise and
+ * only starts once the previous one has settled. reserveTarget() below picks a free
+ * filename synchronously, but the snapshot write is awaited, so two overlapping calls
+ * (e.g. the daily/startup hook firing while the owner clicks "Backup Now") could
+ * otherwise both reserve the same not-yet-existing filename before either write lands
+ * on disk. Queueing removes the window entirely -- by the time the next call reserves
+ * a name, the previous call's file already exists (or the previous call failed and
+ * left nothing behind), so there is nothing left to collide with. The queue always
+ * resolves (never rejects), regardless of whether the call it ran actually succeeded,
+ * so one failed backup never wedges every backup queued after it.
+ */
+let queue: Promise<void> = Promise.resolve();
+
+/**
  * Snapshot the SQLite file. Called on startup and once a day — the whole business
  * lives in one file, so this is the cheapest insurance available.
  */
-export async function runBackup(opts: {
+export function runBackup(opts: {
+  dbPath: string;
+  backupDir: string;
+  keep?: number;
+  now?: Date;
+  snapshot?: SnapshotStrategy;
+}): Promise<string> {
+  const result = queue.then(() => runBackupOnce(opts));
+  queue = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  return result;
+}
+
+async function runBackupOnce(opts: {
   dbPath: string;
   backupDir: string;
   keep?: number;
