@@ -1,4 +1,4 @@
-/**
+﻿/**
  * All money in FeedLedger is an integer count of paise.
  * Floats are never stored, summed, or compared — only produced at display time.
  */
@@ -28,7 +28,7 @@ const INR = new Intl.NumberFormat('en-IN', {
   minimumFractionDigits: 2,
 });
 
-/** Integer paise -> "₹56,800.00" with Indian digit grouping. Strips both ASCII and non-breaking spaces. */
+/** Integer paise -> "₹56,800.00" with Indian digit grouping. Strips whitespace between ₹ and digits (some Node/ICU builds emit U+00A0 non-breaking space after the currency symbol). */
 export function formatINR(paise: number): string {
-  return INR.format(toRupees(paise)).replace(/ | /g, '');
+  return INR.format(toRupees(paise)).replace(/\s/g, '');
 }
