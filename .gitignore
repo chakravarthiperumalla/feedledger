@@ -3,6 +3,7 @@ dist/
 build/
 .env
 .env.local
+*.tsbuildinfo
 
 # SQLite database and local backups
 *.db

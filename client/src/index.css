@@ -1,0 +1,72 @@
+@import 'tailwindcss';
+
+@import '@fontsource/noto-sans-telugu/400.css';
+@import '@fontsource/noto-sans-telugu/600.css';
+@import '@fontsource/noto-sans-telugu/700.css';
+@import '@fontsource/noto-serif-telugu/400.css';
+@import '@fontsource/noto-serif-telugu/700.css';
+
+/* The book-inside-an-app palette. Paper tones for ledger surfaces, green chrome. */
+@theme {
+  --font-sans: 'Noto Sans Telugu', system-ui, sans-serif;
+  --font-book: 'Noto Serif Telugu', Georgia, serif;
+
+  --color-paper: #fdfaf1;
+  --color-paper-edge: #ddd3b8;
+  --color-leader: #b3a883;
+  --color-ink: #22201a;
+  --color-ink-soft: #6b6146;
+
+  --color-brand: #0f7a4d;
+  --color-brand-dark: #0b5c3a;
+  --color-due: #b4342f;
+
+  --text-base: 1.0625rem; /* larger default for non-technical users */
+}
+
+:root { color-scheme: light; }
+html.dark { color-scheme: dark; }
+
+/* Dark mode dims the paper to warm charcoal instead of glowing white. */
+html.dark {
+  --color-paper: #26241f;
+  --color-paper-edge: #45402f;
+  --color-leader: #5a5340;
+  --color-ink: #ece6d8;
+  --color-ink-soft: #a99e84;
+}
+
+html { font-size: calc(100% * var(--font-scale, 1)); }
+body { @apply bg-neutral-100 text-ink font-sans; }
+html.dark body { @apply bg-neutral-900; }
+
+/* Money and quantities line up down a column. */
+.tabular-nums,
+.font-book {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Visible keyboard focus on every interactive element. */
+a, button, input, select, textarea, [tabindex] {
+  outline-offset: 2px;
+}
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible,
+textarea:focus-visible, [tabindex]:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media print {
+  .no-print { display: none !important; }
+  body { background: white; }
+  @page { margin: 12mm; }
+}

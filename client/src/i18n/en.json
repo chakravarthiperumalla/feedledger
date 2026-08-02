@@ -1,0 +1,60 @@
+{
+  "app": { "name": "Feed Ledger" },
+  "nav": {
+    "daily": "Daily Sheet",
+    "index": "Index",
+    "dashboard": "Dashboard",
+    "customers": "Customers",
+    "payments": "Payments",
+    "products": "Feeds",
+    "settings": "Settings"
+  },
+  "ledger": {
+    "date": "Date",
+    "particulars": "Particulars",
+    "invoice": "Invoice",
+    "bags": "Bags",
+    "tons": "Tons",
+    "rate": "Rate",
+    "amount": "Amount",
+    "debit": "Debit",
+    "credit": "Credit",
+    "balance": "Balance",
+    "remarks": "Remarks",
+    "page": "Page",
+    "opening": "Opening balance",
+    "closing": "Closing balance",
+    "noEntries": "No entries yet"
+  },
+  "entry": {
+    "customer": "Customer",
+    "feed": "Feed",
+    "save": "Save",
+    "saveNew": "Save & New",
+    "newCustomer": "Create new customer",
+    "duplicate": "The same amount was already entered for this customer today. Continue?",
+    "confirm": "Yes, save it",
+    "cancel": "Cancel",
+    "void": "Void"
+  },
+  "dashboard": {
+    "todaySales": "Today's sales",
+    "todayCollection": "Today's collection",
+    "outstanding": "Outstanding",
+    "customers": "Customers",
+    "recent": "Recent entries",
+    "top": "Highest balances",
+    "monthlySales": "Monthly sales",
+    "monthlyCollections": "Monthly collections"
+  },
+  "common": {
+    "search": "Search",
+    "print": "Print",
+    "add": "Add",
+    "edit": "Edit",
+    "village": "Village",
+    "mobile": "Mobile",
+    "loading": "Loading…",
+    "serverDown": "FeedLedger service stopped — restart it."
+  }
+}
