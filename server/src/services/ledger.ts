@@ -54,3 +54,18 @@ export function withRunningBalance<T extends LedgerRow>(
     return { ...r, runningBalance: balance };
   });
 }
+
+export type CountableRow = { voidedAt: Date | null; reversalOfId: number | null };
+
+/**
+ * A row counts toward money TOTALS (day sheet, dashboard) unless it was voided or is
+ * itself the reversal that cancels one -- together the pair nets to zero, so counting
+ * either would inflate a total with cancelled trade.
+ *
+ * Never use this to filter balance math: withRunningBalance/computeBalance must still see
+ * every row, voided ones included, because the reversal is exactly what cancels the
+ * original in the running balance. This predicate is for totals only.
+ */
+export function isCountedRow(row: CountableRow): boolean {
+  return !row.voidedAt && !row.reversalOfId;
+}

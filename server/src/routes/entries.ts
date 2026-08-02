@@ -3,7 +3,7 @@ import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/errors.js';
 import { parseBody } from '../lib/validate.js';
 import { entryInput, saveEntry, toLedgerRow, voidEntry } from '../services/entries.js';
-import { sortEntries } from '../services/ledger.js';
+import { isCountedRow, sortEntries } from '../services/ledger.js';
 
 export const entriesRouter = Router();
 
@@ -15,7 +15,7 @@ function parseId(raw: string): number {
 }
 
 /** The server's local calendar date (this shop runs on IST, not UTC), as YYYY-MM-DD. */
-function todayLocal(): string {
+export function todayLocal(): string {
   const now = new Date();
   const year = now.getFullYear();
   const month = String(now.getMonth() + 1).padStart(2, '0');
@@ -63,7 +63,7 @@ entriesRouter.get('/entries', async (req, res, next) => {
     });
     // The book still shows every row, struck through where voided. But the day's totals
     // should reflect real trade: a voided row and its reversal cancel out, so neither counts.
-    const counted = ordered.filter((e) => !e.voidedAt && !e.reversalOfId);
+    const counted = ordered.filter(isCountedRow);
     res.json({
       date,
       entries: ordered,
