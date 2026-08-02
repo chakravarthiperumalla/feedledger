@@ -44,6 +44,20 @@ function reserveTarget(backupDir: string, now: Date): string {
 }
 
 /**
+ * Writes a consistent snapshot of the database at `dbPath` to `target`.
+ * Swappable so `runBackup` stays unit-testable without a real database:
+ * the default is a raw file copy (fine for a dummy file in tests); the
+ * routes and startup hook inject a Prisma-backed `VACUUM INTO` strategy
+ * (see routes/backup.ts) that is safe against WAL sidecars and in-flight
+ * writes on the real SQLite file.
+ */
+export type SnapshotStrategy = (dbPath: string, target: string) => void | Promise<void>;
+
+function copySnapshot(dbPath: string, target: string): void {
+  copyFileSync(dbPath, target);
+}
+
+/**
  * Snapshot the SQLite file. Called on startup and once a day — the whole business
  * lives in one file, so this is the cheapest insurance available.
  */
@@ -52,8 +66,9 @@ export async function runBackup(opts: {
   backupDir: string;
   keep?: number;
   now?: Date;
+  snapshot?: SnapshotStrategy;
 }): Promise<string> {
-  const { dbPath, backupDir, keep = 14, now = new Date() } = opts;
+  const { dbPath, backupDir, keep = 14, now = new Date(), snapshot = copySnapshot } = opts;
   if (!backupDir) {
     throw new AppError(400, 'No backup folder is set. Choose one in Settings.', 'NO_BACKUP_DIR');
   }
@@ -61,7 +76,17 @@ export async function runBackup(opts: {
 
   mkdirSync(backupDir, { recursive: true });
   const target = reserveTarget(backupDir, now);
-  copyFileSync(dbPath, target);
+  try {
+    await snapshot(dbPath, target);
+  } catch (err) {
+    // Never leave a half-written or empty file behind under the reserved name --
+    // it would look like a real backup and could block a later, legitimate write
+    // to the same path.
+    rmSync(target, { force: true });
+    if (err instanceof AppError) throw err;
+    const message = err instanceof Error ? err.message : String(err);
+    throw new AppError(500, `Backup failed: ${message}`, 'BACKUP_FAILED');
+  }
 
   for (const old of listBackups(backupDir).slice(keep)) {
     rmSync(join(backupDir, old), { force: true });
