@@ -88,8 +88,10 @@ Indexes on `Customer.sectionTe`, `Customer.sectionEn`, `Customer.nameTe`,
 
 ### Invariants
 
-1. `balance = openingBalance + Σdebit − Σcredit`, over non-voided entries. Positive
-   means the customer owes the shop.
+1. `balance = openingBalance + Σdebit − Σcredit`, over **every** entry. Positive
+   means the customer owes the shop. Voiding does not remove a row from the sum —
+   it appends a linked reversal that cancels it, so both rows stay visible and the
+   arithmetic stays auditable. `voidedAt` is a display flag (strikethrough) only.
 2. A SALE writes `debit`; a PAYMENT writes `credit`. Never both on one row.
 3. The running balance shown on a ledger page is **derived** in `(date, id)` order.
    `Customer.currentBalance` is a cache written in the same transaction.
