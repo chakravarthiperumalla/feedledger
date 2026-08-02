@@ -25,4 +25,33 @@ describe('money', () => {
     expect(formatINR(5680000)).toBe('₹56,800.00');
     expect(formatINR(120000000)).toBe('₹12,00,000.00');
   });
+
+  it('strips all whitespace from formatted output regardless of ICU', () => {
+    expect(formatINR(5680000)).not.toMatch(/\s/);
+    expect(formatINR(120000000)).not.toMatch(/\s/);
+  });
+
+  it('rounds half-values away from zero for positive amounts', () => {
+    expect(toPaise(0.005)).toBe(1);
+    expect(toPaise(0.015)).toBe(2);
+  });
+
+  it('rounds half-values away from zero for negative amounts', () => {
+    expect(toPaise(-0.005)).toBe(-1);
+    expect(toPaise(-0.015)).toBe(-2);
+  });
+
+  it('negative amounts round-trip correctly', () => {
+    expect(toRupees(toPaise(-1420.5))).toBe(-1420.5);
+  });
+
+  it('throws on non-numeric input to toPaise', () => {
+    expect(() => toPaise('abc')).toThrow();
+    expect(() => toPaise(NaN)).toThrow();
+  });
+
+  it('multiplies by fractional quantities with symmetric rounding', () => {
+    expect(multiplyPaise(10033, 0.5)).toBe(5017);
+    expect(multiplyPaise(-10033, 0.5)).toBe(-5017);
+  });
 });
