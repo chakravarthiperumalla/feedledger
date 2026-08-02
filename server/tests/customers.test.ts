@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../src/app.js';
 import { resetDb } from './helpers/db.js';
+import { englishSection, teluguSection } from '../src/services/indexing.js';
 
 const app = createApp();
 
@@ -90,5 +91,64 @@ describe('PATCH /api/customers/:id', () => {
   it('404s for an unknown customer', async () => {
     const res = await request(app).patch('/api/customers/9999').send({ village: 'X' });
     expect(res.status).toBe(404);
+  });
+
+  it('rejects a PATCH that would blank both names, leaving the customer unchanged', async () => {
+    const created = await request(app).post('/api/customers')
+      .send({ nameTe: 'కిరణ్', nameEn: 'Kiran', openingBalanceDate: '2026-08-01' });
+    const res = await request(app).patch(`/api/customers/${created.body.id}`)
+      .send({ nameTe: '', nameEn: '' });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBeTruthy();
+
+    const after = await request(app).get(`/api/customers/${created.body.id}`);
+    expect(after.body.nameTe).toBe('కిరణ్');
+    expect(after.body.nameEn).toBe('Kiran');
+    expect(after.body.sectionTe).toBe('క');
+    expect(after.body.sectionEn).toBe('K');
+  });
+
+  it('refills nameEn when it is cleared, leaving nameTe untouched', async () => {
+    // completeNames has no Telugu -> Latin transliterator (see services/customers.ts);
+    // when nameEn is missing it falls back to the Telugu spelling standing in for it,
+    // exactly as POST already does for a Telugu-only customer. So sectionEn lands on
+    // the catch-all here -- what this test actually guards is the invariant from
+    // finding 1: nameEn is never left blank, and sectionEn always agrees with whatever
+    // nameEn ends up being.
+    const created = await request(app).post('/api/customers')
+      .send({ nameTe: 'కిరణ్', nameEn: 'Kiran', openingBalanceDate: '2026-08-01' });
+    const res = await request(app).patch(`/api/customers/${created.body.id}`)
+      .send({ nameEn: '' });
+    expect(res.status).toBe(200);
+    expect(res.body.nameEn.length).toBeGreaterThan(0);
+    expect(res.body.sectionEn).toBe(englishSection(res.body.nameEn));
+    expect(res.body.nameTe).toBe('కిరణ్');
+    expect(res.body.sectionTe).toBe('క');
+  });
+
+  it('refills nameTe from nameEn when nameTe is cleared', async () => {
+    const created = await request(app).post('/api/customers')
+      .send({ nameTe: 'కిరణ్', nameEn: 'Kiran', openingBalanceDate: '2026-08-01' });
+    const res = await request(app).patch(`/api/customers/${created.body.id}`)
+      .send({ nameTe: '' });
+    expect(res.status).toBe(200);
+    expect(res.body.nameTe.length).toBeGreaterThan(0);
+    expect(res.body.sectionTe).toBe(teluguSection(res.body.nameTe));
+  });
+});
+
+describe('customer id validation', () => {
+  beforeEach(resetDb);
+
+  it('rejects a non-numeric id on GET', async () => {
+    const res = await request(app).get('/api/customers/abc');
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBeTruthy();
+  });
+
+  it('rejects a non-numeric id on PATCH', async () => {
+    const res = await request(app).patch('/api/customers/abc').send({ village: 'X' });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBeTruthy();
   });
 });

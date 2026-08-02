@@ -1,13 +1,20 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
-import { notFound } from '../lib/errors.js';
+import { AppError, notFound } from '../lib/errors.js';
 import { parseBody } from '../lib/validate.js';
 import { compareNames, englishSection, teluguSection } from '../services/indexing.js';
-import { customerInput, createCustomer } from '../services/customers.js';
+import { completeNames, customerInput, createCustomer, hasUsableName, NAMELESS_MESSAGE } from '../services/customers.js';
 import { toPaise } from '../../../shared/money.js';
 
 export const customersRouter = Router();
+
+/** Parse a route :id param, rejecting anything that isn't a whole number before it reaches Prisma. */
+function parseId(raw: string): number {
+  const id = Number(raw);
+  if (!Number.isInteger(id)) throw new AppError(400, 'Customer id must be a number', 'VALIDATION');
+  return id;
+}
 
 customersRouter.get('/customers', async (req, res, next) => {
   try {
@@ -55,7 +62,8 @@ customersRouter.post('/customers', async (req, res, next) => {
 
 customersRouter.get('/customers/:id', async (req, res, next) => {
   try {
-    const customer = await prisma.customer.findUnique({ where: { id: Number(req.params.id) } });
+    const id = parseId(req.params.id);
+    const customer = await prisma.customer.findUnique({ where: { id } });
     if (!customer) throw notFound('Customer');
     res.json(customer);
   } catch (e) {
@@ -79,13 +87,17 @@ const patchInput = z.object({
 
 customersRouter.patch('/customers/:id', async (req, res, next) => {
   try {
-    const id = Number(req.params.id);
+    const id = parseId(req.params.id);
     const input = parseBody(patchInput, req.body);
     const existing = await prisma.customer.findUnique({ where: { id } });
     if (!existing) throw notFound('Customer');
 
-    const nameTe = input.nameTe ?? existing.nameTe;
-    const nameEn = input.nameEn ?? existing.nameEn;
+    const mergedNameTe = input.nameTe ?? existing.nameTe;
+    const mergedNameEn = input.nameEn ?? existing.nameEn;
+    if (!hasUsableName(mergedNameTe, mergedNameEn)) {
+      throw new AppError(400, NAMELESS_MESSAGE, 'VALIDATION');
+    }
+    const { nameTe, nameEn } = completeNames(mergedNameTe, mergedNameEn);
 
     const updated = await prisma.customer.update({
       where: { id },
@@ -94,6 +106,8 @@ customersRouter.patch('/customers/:id', async (req, res, next) => {
         ...(input.openingBalance !== undefined
           ? { openingBalance: toPaise(input.openingBalance) }
           : {}),
+        nameTe,
+        nameEn,
         sectionTe: teluguSection(nameTe),
         sectionEn: englishSection(nameEn),
       },

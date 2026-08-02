@@ -6,6 +6,17 @@ import { englishSection, suggestTeluguName, teluguSection } from './indexing.js'
 /** Prisma client or an open transaction — both satisfy the calls below. */
 export type Db = PrismaClient | Prisma.TransactionClient;
 
+/** The message shown when a customer would be left with no name in either script. */
+export const NAMELESS_MESSAGE = 'A customer needs a name in Telugu or English';
+
+/**
+ * Whether a name pair has a usable name in at least one script. Shared by POST's
+ * schema-level refine and PATCH's merge check, so both agree on the invariant.
+ */
+export function hasUsableName(nameTe: string, nameEn: string): boolean {
+  return nameTe.trim().length > 0 || nameEn.trim().length > 0;
+}
+
 export const customerInput = z
   .object({
     nameTe: z.string().trim().default(''),
@@ -20,8 +31,8 @@ export const customerInput = z
     openingBalanceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     status: z.enum(['ACTIVE', 'INACTIVE']).default('ACTIVE'),
   })
-  .refine((v) => v.nameTe.length > 0 || v.nameEn.length > 0, {
-    message: 'A customer needs a name in Telugu or English',
+  .refine((v) => hasUsableName(v.nameTe, v.nameEn), {
+    message: NAMELESS_MESSAGE,
     path: ['nameTe'],
   });
 
