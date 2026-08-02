@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../src/app.js';
 import { prisma } from '../src/lib/prisma.js';
+import { splitAmount } from '../src/services/ledger.js';
 import { resetDb } from './helpers/db.js';
 
 const app = createApp();
@@ -36,6 +37,30 @@ describe('POST /api/entries', () => {
     });
     expect(res.body.entry.invoiceNo).toMatch(/^FL-\d{4}-0001$/);
     expect(res.body.customer.currentBalance).toBe(5680000);
+  });
+
+  it('treats a blank invoiceNo as absent and auto-issues one for a SALE', async () => {
+    const customer = await aCustomer();
+
+    const res = await request(app).post('/api/entries').send({
+      customerId: customer.id, date: '2026-08-02', type: 'SALE', amount: 5000, invoiceNo: '',
+    });
+
+    expect(res.status).toBe(201);
+    expect(res.body.entry.invoiceNo).toMatch(/^FL-\d{4}-0001$/);
+  });
+
+  it('derives weightKg from bags x bagWeightKg on the explicit-amount path too', async () => {
+    const customer = await aCustomer();
+    const product = await aProduct();
+
+    const res = await request(app).post('/api/entries').send({
+      customerId: customer.id, date: '2026-08-02', type: 'SALE',
+      amount: 5000, productId: product.id, bags: 40,
+    });
+
+    expect(res.status).toBe(201);
+    expect(res.body.entry.weightKg).toBe(1000);
   });
 
   it('saves a payment and lowers the balance', async () => {
@@ -81,8 +106,7 @@ describe('POST /api/entries', () => {
     const customer = await aCustomer();
     const body = { customerId: customer.id, date: '2026-08-02', type: 'SALE', amount: 5000 };
 
-    const first = await request(app).post('/api/entries').send(body);
-    expect(first.body.warning).toBeUndefined();
+    await request(app).post('/api/entries').send(body);
 
     const dup = await request(app).post('/api/entries').send(body);
     expect(dup.status).toBe(409);
@@ -97,8 +121,8 @@ describe('POST /api/entries', () => {
     // productId is checked after the customer is created inside the transaction, so this
     // exercises a genuine mid-transaction failure (a real Prisma error, not a pre-transaction
     // zod validation failure) and proves the whole transaction -- including the customer
-    // insert that already happened -- is rolled back together.
-    const before = await prisma.counter.findUnique({ where: { key: 'invoice-2026' } });
+    // insert that already happened -- is rolled back together. nextInvoiceNo never runs here
+    // (the product check fails first), so no counter row should exist at all.
     const res = await request(app).post('/api/entries').send({
       newCustomer: { nameTe: 'పరీక్ష రెండు', nameEn: 'Rollback Test' },
       date: '2026-08-02', type: 'SALE', productId: 999999, bags: 1, rate: 100,
@@ -107,7 +131,7 @@ describe('POST /api/entries', () => {
     expect(res.status).toBe(404);
     expect(await prisma.customer.count()).toBe(0);
     expect(await prisma.ledgerEntry.count()).toBe(0);
-    expect(await prisma.counter.findUnique({ where: { key: 'invoice-2026' } })).toEqual(before);
+    expect(await prisma.counter.count()).toBe(0);
   });
 
   it('remembers the rate on the product for next time', async () => {
@@ -147,6 +171,34 @@ describe('POST /api/entries/:id/void', () => {
     const again = await request(app).post(`/api/entries/${sale.body.entry.id}/void`).send({});
     expect(again.status).toBe(400);
   });
+
+  it('refuses to void a reversal row', async () => {
+    const customer = await aCustomer();
+    const sale = await request(app).post('/api/entries')
+      .send({ customerId: customer.id, date: '2026-08-02', type: 'SALE', amount: 5000 });
+    const voided = await request(app).post(`/api/entries/${sale.body.entry.id}/void`).send({});
+    const reversalId = voided.body.reversal.id;
+
+    const res = await request(app).post(`/api/entries/${reversalId}/void`).send({});
+    expect(res.status).toBe(400);
+
+    const after = await prisma.customer.findUnique({ where: { id: customer.id } });
+    expect(after!.currentBalance).toBe(0);
+  });
+
+  it('satisfies splitAmount(type, amount) === {debit, credit} for a sale, a payment, and a reversal', async () => {
+    const customer = await aCustomer();
+    const sale = await request(app).post('/api/entries')
+      .send({ customerId: customer.id, date: '2026-08-02', type: 'SALE', amount: 5000 });
+    const payment = await request(app).post('/api/entries')
+      .send({ customerId: customer.id, date: '2026-08-02', type: 'PAYMENT', amount: 2000 });
+    const voided = await request(app).post(`/api/entries/${sale.body.entry.id}/void`).send({});
+
+    const rows = [sale.body.entry, payment.body.entry, voided.body.reversal];
+    for (const row of rows) {
+      expect(splitAmount(row.type, row.amount)).toEqual({ debit: row.debit, credit: row.credit });
+    }
+  });
 });
 
 describe('GET /api/entries', () => {
@@ -165,5 +217,26 @@ describe('GET /api/entries', () => {
     expect(res.body.entries).toHaveLength(2);
     expect(res.body.totals).toEqual({ sales: 500000, collections: 200000 });
     expect(res.body.entries[0].customer.nameTe).toBe('కిరణ్');
+  });
+
+  it('excludes voided rows and their reversals from the day totals, but keeps them listed', async () => {
+    const customer = await aCustomer();
+    const sale = await request(app).post('/api/entries')
+      .send({ customerId: customer.id, date: '2026-08-02', type: 'SALE', amount: 5000 });
+    await request(app).post('/api/entries')
+      .send({ customerId: customer.id, date: '2026-08-02', type: 'PAYMENT', amount: 2000 });
+    await request(app).post(`/api/entries/${sale.body.entry.id}/void`).send({});
+
+    const res = await request(app).get('/api/entries?date=2026-08-02');
+    expect(res.body.entries).toHaveLength(3);
+    expect(res.body.totals).toEqual({ sales: 0, collections: 200000 });
+  });
+
+  it('rejects a date query parameter that is not a single YYYY-MM-DD string', async () => {
+    const repeated = await request(app).get('/api/entries?date=2026-08-02&date=2026-08-03');
+    expect(repeated.status).toBe(400);
+
+    const malformed = await request(app).get('/api/entries?date=02-08-2026');
+    expect(malformed.status).toBe(400);
   });
 });

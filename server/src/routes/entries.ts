@@ -14,6 +14,28 @@ function parseId(raw: string): number {
   return id;
 }
 
+/** The server's local calendar date (this shop runs on IST, not UTC), as YYYY-MM-DD. */
+function todayLocal(): string {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+/**
+ * ?date defaults to today (local, not UTC). A repeated ?date=&date= query param makes
+ * req.query.date an array, and anything else non-string would silently coerce into a
+ * nonsense filter -- reject both instead of guessing.
+ */
+function parseDateQuery(raw: unknown): string {
+  if (raw === undefined) return todayLocal();
+  if (typeof raw !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    throw new AppError(400, 'date must be a single YYYY-MM-DD value', 'VALIDATION');
+  }
+  return raw;
+}
+
 entriesRouter.post('/entries', async (req, res, next) => {
   try {
     const input = parseBody(entryInput, req.body);
@@ -25,7 +47,7 @@ entriesRouter.post('/entries', async (req, res, next) => {
 
 entriesRouter.get('/entries', async (req, res, next) => {
   try {
-    const date = String(req.query.date ?? new Date().toISOString().slice(0, 10));
+    const date = parseDateQuery(req.query.date);
     const entries = await prisma.ledgerEntry.findMany({
       where: { date },
       include: { customer: true, product: true },
@@ -39,12 +61,15 @@ entriesRouter.get('/entries', async (req, res, next) => {
       if (!e) throw new AppError(500, 'Lost an entry while ordering the sheet', 'INTERNAL');
       return e;
     });
+    // The book still shows every row, struck through where voided. But the day's totals
+    // should reflect real trade: a voided row and its reversal cancel out, so neither counts.
+    const counted = ordered.filter((e) => !e.voidedAt && !e.reversalOfId);
     res.json({
       date,
       entries: ordered,
       totals: {
-        sales: ordered.reduce((s, e) => s + e.debit, 0),
-        collections: ordered.reduce((s, e) => s + e.credit, 0),
+        sales: counted.reduce((s, e) => s + e.debit, 0),
+        collections: counted.reduce((s, e) => s + e.credit, 0),
       },
     });
   } catch (e) {

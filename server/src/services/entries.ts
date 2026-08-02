@@ -67,19 +67,26 @@ export async function nextInvoiceNo(tx: Prisma.TransactionClient, date: string):
   return `FL-${year}-${String(counter.value).padStart(4, '0')}`;
 }
 
-/** Amount in paise: given directly, or bags x rate. */
+/** weightKg: given directly, or bags x product.bagWeightKg when both are known. */
+function deriveWeightKg(input: EntryInput, bagWeightKg: number | null): number | null {
+  if (input.weightKg !== undefined) return input.weightKg;
+  if (bagWeightKg === null || input.bags === undefined) return null;
+  return input.bags * bagWeightKg;
+}
+
+/** Amount in paise: given directly, or bags x rate. Weight is derived the same way on both paths. */
 function resolveAmount(input: EntryInput, bagWeightKg: number | null): {
   amount: number;
   rate: number | null;
   weightKg: number | null;
 } {
   const rate = input.rate === undefined ? null : toPaise(input.rate);
+  const weightKg = deriveWeightKg(input, bagWeightKg);
   if (input.amount !== undefined) {
-    return { amount: toPaise(input.amount), rate, weightKg: input.weightKg ?? null };
+    return { amount: toPaise(input.amount), rate, weightKg };
   }
   const bags = input.bags ?? 0;
   const amount = multiplyPaise(rate ?? 0, bags);
-  const weightKg = input.weightKg ?? (bagWeightKg !== null ? bags * bagWeightKg : null);
   return { amount, rate, weightKg };
 }
 
@@ -153,9 +160,12 @@ export async function saveEntry(input: EntryInput) {
       }
     }
 
-    const { debit, credit } = splitAmount(input.type as EntryType, amount);
+    const { debit, credit } = splitAmount(input.type, amount);
+    // Blank/whitespace-only invoiceNo (zod already trimmed it to '') means "not supplied" --
+    // a web form that leaves the field untouched submits '', not undefined.
+    const suppliedInvoiceNo = input.invoiceNo && input.invoiceNo.length > 0 ? input.invoiceNo : undefined;
     const invoiceNo =
-      input.invoiceNo ?? (input.type === 'SALE' ? await nextInvoiceNo(tx, input.date) : null);
+      suppliedInvoiceNo ?? (input.type === 'SALE' ? await nextInvoiceNo(tx, input.date) : null);
 
     const entry = await tx.ledgerEntry.create({
       data: {
@@ -190,20 +200,28 @@ export async function voidEntry(id: number) {
     const original = await tx.ledgerEntry.findUnique({ where: { id } });
     if (!original) throw notFound('Entry');
     if (original.voidedAt) throw new AppError(400, 'This entry is already voided', 'ALREADY_VOID');
+    if (original.reversalOfId) {
+      throw new AppError(400, 'A reversal entry cannot itself be voided', 'CANNOT_VOID_REVERSAL');
+    }
 
     const marked = await tx.ledgerEntry.update({
       where: { id },
       data: { voidedAt: new Date() },
     });
 
+    // The reversal swaps the original's columns (debit<->credit) to cancel it exactly. Store
+    // the signed amount that reproduces those swapped columns through splitAmount itself, so
+    // every row -- reversals included -- satisfies splitAmount(row.type, row.amount) === {debit, credit}.
+    const reversalAmount = original.credit - original.debit;
+    const { debit, credit } = splitAmount('ADJUSTMENT', reversalAmount);
     const reversal = await tx.ledgerEntry.create({
       data: {
         customerId: original.customerId,
         date: original.date,
         type: 'ADJUSTMENT',
-        amount: original.amount,
-        debit: original.credit,
-        credit: original.debit,
+        amount: reversalAmount,
+        debit,
+        credit,
         reversalOfId: original.id,
         remarks: `Reversal of ${original.invoiceNo ?? `entry ${original.id}`}`,
       },
