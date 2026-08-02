@@ -17,11 +17,20 @@ export type LedgerRow = {
   voidedAt: Date | null;
 };
 
-/** Which column an amount lands in. Sales increase what is owed; payments reduce it. */
+/** Which column an amount lands in. Sales, openings, and adjustments naturally go to debit; payments to credit.
+ * A negative amount flips the entry to the opposite column, using its magnitude.
+ */
 export function splitAmount(type: EntryType, amount: number): { debit: number; credit: number } {
-  if (type === 'PAYMENT') return { debit: 0, credit: Math.abs(amount) };
-  if (type === 'ADJUSTMENT' && amount < 0) return { debit: 0, credit: Math.abs(amount) };
-  return { debit: Math.abs(amount), credit: 0 };
+  const naturalDebit = type !== 'PAYMENT';
+  const magnitude = Math.abs(amount);
+
+  if (amount > 0) {
+    return naturalDebit ? { debit: magnitude, credit: 0 } : { debit: 0, credit: magnitude };
+  } else if (amount < 0) {
+    return naturalDebit ? { debit: 0, credit: magnitude } : { debit: magnitude, credit: 0 };
+  } else {
+    return { debit: 0, credit: 0 };
+  }
 }
 
 /** Page order: by date, then by insertion order for entries on the same day. */

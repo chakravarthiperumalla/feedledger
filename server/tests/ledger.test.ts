@@ -19,6 +19,23 @@ describe('splitAmount', () => {
     expect(splitAmount('ADJUSTMENT', 5000)).toEqual({ debit: 5000, credit: 0 });
     expect(splitAmount('ADJUSTMENT', -5000)).toEqual({ debit: 0, credit: 5000 });
   });
+
+  it('handles negative opening balance (customer paid in advance)', () => {
+    expect(splitAmount('OPENING', -50000)).toEqual({ debit: 0, credit: 50000 });
+  });
+
+  it('handles negative payment (bounced cheque)', () => {
+    expect(splitAmount('PAYMENT', -400000)).toEqual({ debit: 400000, credit: 0 });
+  });
+
+  it('handles negative sale', () => {
+    expect(splitAmount('SALE', -5000)).toEqual({ debit: 0, credit: 5000 });
+  });
+
+  it('returns zero without negative zero', () => {
+    expect(splitAmount('SALE', 0)).toEqual({ debit: 0, credit: 0 });
+    expect(splitAmount('PAYMENT', 0)).toEqual({ debit: 0, credit: 0 });
+  });
 });
 
 describe('computeBalance', () => {
@@ -44,6 +61,13 @@ describe('computeBalance', () => {
 
   it('can go negative when a customer has paid in advance', () => {
     expect(computeBalance(0, [row({ id: 1, type: 'PAYMENT', credit: 100000 })])).toBe(-100000);
+  });
+
+  it('handles negative opening balance through splitAmount end to end', () => {
+    const { debit, credit } = splitAmount('OPENING', -50000);
+    const openingRow = row({ id: 1, debit, credit });
+    const saleRow = row({ id: 2, type: 'SALE', debit: 20000, credit: 0 });
+    expect(computeBalance(0, [openingRow, saleRow])).toBe(-30000);
   });
 });
 
