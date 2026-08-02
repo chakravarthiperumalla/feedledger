@@ -1,0 +1,16 @@
+node_modules/
+dist/
+build/
+.env
+.env.local
+
+# SQLite database and local backups
+*.db
+*.db-journal
+backups/
+
+# Brainstorming visual companion session files
+.superpowers/
+
+logs/
+*.log
