@@ -1,0 +1,88 @@
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model Customer {
+  id                 Int      @id @default(autoincrement())
+  nameTe             String
+  nameEn             String
+  pageNumber         Int      @unique
+  sectionTe          String
+  sectionEn          String
+  mobile             String?
+  village            String?
+  mandal             String?
+  district           String?
+  gstin              String?
+  notes              String?
+  openingBalance     Int      @default(0)
+  openingBalanceDate String
+  status             String   @default("ACTIVE")
+  currentBalance     Int      @default(0)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  entries LedgerEntry[]
+
+  @@index([sectionTe])
+  @@index([sectionEn])
+  @@index([nameTe])
+  @@index([nameEn])
+  @@index([mobile])
+}
+
+model FeedProduct {
+  id          Int     @id @default(autoincrement())
+  company     String
+  name        String
+  size        String
+  bagWeightKg Int
+  lastRate    Int     @default(0)
+  rateBasis   String  @default("PER_BAG")
+  active      Boolean @default(true)
+
+  entries LedgerEntry[]
+
+  @@unique([company, name, size])
+}
+
+model LedgerEntry {
+  id           Int       @id @default(autoincrement())
+  customerId   Int
+  customer     Customer  @relation(fields: [customerId], references: [id])
+  date         String
+  type         String
+  invoiceNo    String?
+  productId    Int?
+  product      FeedProduct? @relation(fields: [productId], references: [id])
+  bags         Int?
+  weightKg     Int?
+  rate         Int?
+  amount       Int
+  debit        Int       @default(0)
+  credit       Int       @default(0)
+  paymentMode  String?
+  remarks      String?
+  createdAt    DateTime  @default(now())
+  voidedAt     DateTime?
+  reversalOfId Int?
+
+  @@index([customerId, date])
+  @@index([date])
+  @@index([invoiceNo])
+}
+
+model Counter {
+  key   String @id
+  value Int    @default(0)
+}
+
+model Setting {
+  key   String @id
+  value String
+}
