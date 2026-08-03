@@ -41,6 +41,35 @@
       "ADJUSTMENT": "Adjustment"
     }
   },
+  "customer": {
+    "nameTe": "Name (Telugu)",
+    "nameEn": "Name (English)",
+    "mandal": "Mandal",
+    "district": "District",
+    "gstin": "GSTIN",
+    "nameless": "A customer needs a name in Telugu or English.",
+    "openingBalanceDate": "Opening balance date"
+  },
+  "products": {
+    "company": "Company",
+    "name": "Feed name",
+    "size": "Size",
+    "bagWeightKg": "Bag weight (kg)",
+    "duplicate": "That feed already exists."
+  },
+  "settings": {
+    "shopName": "Shop name",
+    "backupDir": "Backup folder",
+    "backupDirPlaceholder": "e.g. D:\\FeedLedgerBackups",
+    "fontSize": "Font size",
+    "saved": "Settings saved",
+    "backupNow": "Backup now",
+    "backups": "Backups",
+    "noBackups": "No backups yet.",
+    "noBackupDir": "No backup folder is set — choose one so the shop's books are never at risk.",
+    "lastBackup": "Last backup",
+    "backupDone": "Backup complete"
+  },
   "entry": {
     "customer": "Customer",
     "type": "Type",
@@ -80,6 +109,8 @@
     "mobile": "Mobile",
     "loading": "Loading…",
     "serverDown": "FeedLedger service stopped — restart it.",
-    "loadError": "Could not load this page. Please try again."
+    "loadError": "Could not load this page. Please try again.",
+    "saveError": "Could not save. Please try again.",
+    "requiredFields": "Please fill in all required fields."
   }
 }

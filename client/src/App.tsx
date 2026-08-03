@@ -4,6 +4,9 @@ import { useT, type Lang } from './i18n';
 import { DailySheet } from './pages/DailySheet';
 import { IndexLadder } from './pages/IndexLadder';
 import { LedgerPage } from './pages/LedgerPage';
+import { CustomerForm } from './pages/CustomerForm';
+import { Products } from './pages/Products';
+import { Settings } from './pages/Settings';
 
 const NAV = [
   { to: '/daily', key: 'nav.daily' },
@@ -64,6 +67,10 @@ export default function App() {
           <Route path="/daily" element={<DailySheet />} />
           <Route path="/index" element={<IndexLadder />} />
           <Route path="/ledger/:id" element={<LedgerPage />} />
+          <Route path="/customers/new" element={<CustomerForm />} />
+          <Route path="/customers/:id/edit" element={<CustomerForm />} />
+          <Route path="/products" element={<Products />} />
+          <Route path="/settings" element={<Settings />} />
         </Routes>
       </main>
     </div>
