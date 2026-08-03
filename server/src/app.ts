@@ -13,6 +13,17 @@ import { settingsRouter } from './routes/settings.js';
 import { backupRouter } from './routes/backup.js';
 import { errorHandler } from './lib/errors.js';
 
+// npm workspaces run this process with cwd = server/, so the client build one level up
+// is at ../client/dist.
+export function clientDistDir(): string {
+  return resolve(process.cwd(), '../client/dist');
+}
+
+/** Whether an actual client build (not just an empty/half-written directory) exists. */
+export function hasClientBuild(): boolean {
+  return existsSync(resolve(clientDistDir(), 'index.html'));
+}
+
 export function createApp() {
   const app = express();
   app.use(express.json());
@@ -27,12 +38,13 @@ export function createApp() {
   app.use('/api', settingsRouter);
   app.use('/api', backupRouter);
 
-  // Serve the built client (npm workspaces run this process with cwd = server/,
-  // so the build one level up is at ../client/dist). Only wired up when that
-  // build actually exists -- `npm run dev` has no client/dist and must keep
-  // working exactly as before, API-only.
-  const clientDist = resolve(process.cwd(), '../client/dist');
-  if (existsSync(clientDist)) {
+  // Serve the built client. Only wired up when a build actually exists -- `npm run
+  // dev` has no client/dist and must keep working exactly as before, API-only. The
+  // production entry point (start.ts) enforces that a build exists *before* the server
+  // ever starts listening, with a clear message telling the shopkeeper's operator what
+  // to run instead of silently falling back to an API-only server here.
+  if (hasClientBuild()) {
+    const clientDist = clientDistDir();
     app.use(express.static(clientDist));
     // Any non-API path is a client route: hand back index.html so the SPA's
     // router takes over. Express 5 rejects bare `*`/`(.*)` string patterns from
