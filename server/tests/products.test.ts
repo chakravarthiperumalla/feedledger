@@ -71,4 +71,56 @@ describe('settings', () => {
     const res = await request(app).get('/api/settings');
     expect(res.body).toMatchObject({ language: 'en', shopName: 'Sri Feeds' });
   });
+
+  it('stores every key the client actually sends in one PUT (echoing the full GET payload back)', async () => {
+    // Settings.tsx loads the whole settings object from GET, edits one field, and PUTs
+    // the whole thing back -- so shopName/language/theme/fontScale/backupDir must all
+    // round-trip together, not just the ones a test happens to touch individually.
+    const res = await request(app).put('/api/settings').send({
+      shopName: 'Sri Feeds', language: 'en', theme: 'dark', fontScale: '1.2', backupDir: 'D:\\Backups',
+    });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({
+      shopName: 'Sri Feeds', language: 'en', theme: 'dark', fontScale: '1.2', backupDir: 'D:\\Backups',
+    });
+  });
+
+  // A JSON body of `null` used to reach `Object.entries(req.body)` directly and throw
+  // a raw TypeError -- a 500 with a stack trace, not an AppError. Any invalid body
+  // (null, an array, a string) must now come back as a normal 400.
+  it('rejects a null body with a 400 instead of a 500', async () => {
+    const res = await request(app).put('/api/settings').send('null');
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBeTruthy();
+  });
+
+  it('rejects an unknown setting key', async () => {
+    const res = await request(app).put('/api/settings').send({ isAdmin: 'true' });
+    expect(res.status).toBe(400);
+  });
+
+  it('rejects a language other than the two supported ones', async () => {
+    const res = await request(app).put('/api/settings').send({ language: 'fr' });
+    expect(res.status).toBe(400);
+  });
+
+  it('rejects a theme outside light/dark', async () => {
+    const res = await request(app).put('/api/settings').send({ theme: 'purple' });
+    expect(res.status).toBe(400);
+  });
+
+  it('rejects a fontScale outside the range the Settings slider itself allows', async () => {
+    const tooBig = await request(app).put('/api/settings').send({ fontScale: '9' });
+    expect(tooBig.status).toBe(400);
+    const tooSmall = await request(app).put('/api/settings').send({ fontScale: '0.1' });
+    expect(tooSmall.status).toBe(400);
+    const notANumber = await request(app).put('/api/settings').send({ fontScale: 'huge' });
+    expect(notANumber.status).toBe(400);
+  });
+
+  it('accepts a fontScale within the advertised 0.8-1.6 range', async () => {
+    const res = await request(app).put('/api/settings').send({ fontScale: '1.4' });
+    expect(res.status).toBe(200);
+    expect(res.body.fontScale).toBe('1.4');
+  });
 });
