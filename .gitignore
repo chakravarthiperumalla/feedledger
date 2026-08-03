@@ -15,3 +15,7 @@ backups/
 
 logs/
 *.log
+
+# Playwright artifacts
+test-results/
+playwright-report/
