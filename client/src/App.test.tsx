@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { I18nProvider } from './i18n';
@@ -17,9 +17,27 @@ function renderApp() {
   );
 }
 
+/** Benign responses for whatever DailySheet (mounted at /daily) fetches on its
+ *  own, so a test focused on the startup font-scale behaviour isn't tripped up by it. */
+function stubFetchWithSettings(settings: Record<string, string>) {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url.startsWith('/api/settings')) return new Response(JSON.stringify(settings), { status: 200 });
+    if (url.startsWith('/api/entries')) {
+      return new Response(JSON.stringify({ date: '2026-08-02', entries: [], totals: { sales: 0, collections: 0 } }), { status: 200 });
+    }
+    if (url.startsWith('/api/products')) return new Response('[]', { status: 200 });
+    return new Response('{}', { status: 200 });
+  }));
+}
+
 describe('App header', () => {
   beforeEach(() => {
     localStorage.clear();
+    document.documentElement.style.removeProperty('--font-scale');
+  });
+
+  afterEach(() => {
+    document.documentElement.style.removeProperty('--font-scale');
   });
 
   it('exposes a translated accessible name for the language toggle, in Telugu by default', () => {
@@ -57,5 +75,21 @@ describe('App header', () => {
     renderApp();
     const link = screen.getByRole('link', { name: te.nav.addCustomer });
     expect(link).toHaveAttribute('href', '/customers/new');
+  });
+
+  // --font-scale used to be set only when Settings mounted. The app auto-starts at
+  // /daily, so a shopkeeper who enlarged the text saw the default size every morning
+  // until they happened to open Settings -- the one accessibility setting that
+  // matters most for this user.
+  it('applies the persisted font scale on startup, before Settings is ever opened', async () => {
+    stubFetchWithSettings({ fontScale: '1.3' });
+    renderApp();
+    await waitFor(() => expect(document.documentElement.style.getPropertyValue('--font-scale')).toBe('1.3'));
+  });
+
+  it('clamps an out-of-range persisted font scale on startup too', async () => {
+    stubFetchWithSettings({ fontScale: '9' });
+    renderApp();
+    await waitFor(() => expect(document.documentElement.style.getPropertyValue('--font-scale')).toBe('1.6'));
   });
 });

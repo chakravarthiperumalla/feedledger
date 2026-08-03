@@ -1,6 +1,8 @@
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { useT, type Lang } from './i18n';
+import { api } from './lib/api';
+import { clampFontScale } from './lib/fontScale';
 import { DailySheet } from './pages/DailySheet';
 import { IndexLadder } from './pages/IndexLadder';
 import { LedgerPage } from './pages/LedgerPage';
@@ -30,6 +32,18 @@ export default function App() {
     document.documentElement.classList.toggle('dark', dark);
     localStorage.setItem('feedledger.theme', dark ? 'dark' : 'light');
   }, [dark]);
+
+  // The app auto-starts at /daily -- a shopkeeper who enlarged the text in a
+  // previous session must see that size from the very first screen, not just
+  // after they happen to revisit Settings (the only other place this ever ran).
+  // Best-effort: a failed fetch here leaves the CSS variable at its default,
+  // exactly like never having set it, so it is deliberately not surfaced as an
+  // error the way a page's own primary data load would be.
+  useEffect(() => {
+    api.get<Record<string, string>>('/api/settings').then((s) => {
+      document.documentElement.style.setProperty('--font-scale', String(clampFontScale(s.fontScale ?? '1')));
+    }).catch(() => {});
+  }, []);
 
   return (
     <div className="min-h-screen">

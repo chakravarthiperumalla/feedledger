@@ -1,25 +1,11 @@
 import { useEffect, useState } from 'react';
 import { api, ApiError, ServerDownError } from '@/lib/api';
 import { formatDate } from '@/lib/format';
+import { clampFontScale, MIN_FONT_SCALE, MAX_FONT_SCALE } from '@/lib/fontScale';
 import { useT } from '@/i18n';
 import { BookPage } from '@/components/book/BookPage';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-
-const MIN_FONT_SCALE = 0.8;
-const MAX_FONT_SCALE = 1.6;
-
-/** Clamp to the range the input itself advertises (min/max 0.8-1.6). A stray
- *  out-of-range value -- typed by hand, or a corrupted setting on disk -- must
- *  never reach `--font-scale` unclamped: a huge scale can make the whole app's
- *  text unusably large (nothing fits, buttons run off-screen), and a tiny one
- *  can make it unreadable. Non-numeric input (a cleared field mid-edit) falls
- *  back to 1 rather than writing NaN into the CSS variable. */
-function clampFontScale(raw: string): number {
-  const n = Number(raw);
-  if (!Number.isFinite(n)) return 1;
-  return Math.min(MAX_FONT_SCALE, Math.max(MIN_FONT_SCALE, n));
-}
 
 /** 2026-08-02T193000 (the backup filename's own timestamp shape) -> a date this
  *  page can hand to `formatDate`, so "last backup" reads like the rest of the
