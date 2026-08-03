@@ -78,6 +78,7 @@ let queue: Promise<void> = Promise.resolve();
 export function runBackup(opts: {
   dbPath: string;
   backupDir: string;
+  /** How many calendar days of snapshots to retain (default 14) -- see pruneBackups. */
   keep?: number;
   now?: Date;
   snapshot?: SnapshotStrategy;
@@ -117,8 +118,47 @@ async function runBackupOnce(opts: {
     throw new AppError(500, `Backup failed: ${message}`, 'BACKUP_FAILED');
   }
 
-  for (const old of listBackups(backupDir).slice(keep)) {
-    rmSync(join(backupDir, old), { force: true });
-  }
+  pruneBackups(backupDir, keep, now);
   return target;
+}
+
+/** 'YYYY-MM-DD' for a Date's local calendar day -- the same day the filename's own
+ *  stamp() embeds, and the same "local day" every other date in this app uses. */
+function dayString(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/**
+ * Retention. A snapshot is taken on every start plus once a day, and power cuts are
+ * routine in rural Andhra Pradesh -- restarting the shop PC fourteen times in one day
+ * (fourteen fresh snapshots, one per boot) must never evict a single day of older
+ * history. Pruning by raw snapshot COUNT alone did exactly that: `keep`'s worth of
+ * *slots* could all be spent on a single bad day, leaving fourteen near-identical
+ * copies of the same afternoon and zero backups from before it.
+ *
+ * The fix: prune by AGE instead of by count. `keep` now means "retain every snapshot
+ * from the last `keep` calendar days" (the day of `now` counts as one of them), full
+ * stop -- however many restarts happened on any one of those days, all of their
+ * snapshots stay. Only once a whole calendar day falls off the back of that window
+ * does it (and everything on it) get pruned. A restart storm on today can never touch
+ * an older day that is still inside the window, because which days survive depends only
+ * on how many calendar days back they are from `now`, never on how many snapshots today
+ * happens to have piled up.
+ *
+ * (Two other approaches from the brief -- collapsing every day down to its single
+ * newest snapshot, or skipping a snapshot outright when a recent one already exists --
+ * were rejected because both would silently throw away a snapshot moments after taking
+ * it, which conflicts with two existing guarantees this module already makes: that two
+ * backups taken in the same second (or genuinely concurrently) both land on disk as
+ * distinct, independently restorable files rather than one clobbering or pre-empting
+ * the other.)
+ */
+function pruneBackups(backupDir: string, keep: number, now: Date): void {
+  const cutoff = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (keep - 1));
+  const cutoffDay = dayString(cutoff);
+  for (const file of listBackups(backupDir)) {
+    const day = file.slice(PREFIX.length, PREFIX.length + 10); // 'YYYY-MM-DD'
+    if (day < cutoffDay) rmSync(join(backupDir, file), { force: true });
+  }
 }

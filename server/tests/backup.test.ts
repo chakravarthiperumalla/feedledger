@@ -3,8 +3,10 @@ import { mkdtempSync, rmSync, writeFileSync, readdirSync, readFileSync, existsSy
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { PrismaClient } from '@prisma/client';
+import request from 'supertest';
 import { runBackup, listBackups } from '../src/services/backup.js';
 import { DB_PATH, vacuumSnapshot } from '../src/routes/backup.js';
+import { createApp } from '../src/app.js';
 import { prisma } from '../src/lib/prisma.js';
 import { resetDb } from './helpers/db.js';
 
@@ -34,6 +36,47 @@ describe('runBackup', () => {
     }
     expect(readdirSync(backupDir)).toHaveLength(3);
     expect(listBackups(backupDir)[0]).toContain('2026-08-05');
+  });
+
+  // Power cuts are routine in rural Andhra Pradesh, and a snapshot is taken on every
+  // start. Pruning by raw COUNT alone would let fourteen restarts in one day evict
+  // every older day's snapshot. Retention now prunes by AGE (calendar days from `now`)
+  // instead: a day is only pruned once it falls off the back of the `keep`-day window,
+  // regardless of how many snapshots landed on any single day inside it.
+  it('does not let a restart storm on one day evict an older day still inside the retention window', async () => {
+    const backupDir = join(dir, 'backups');
+    // Day 1: a single, ordinary start.
+    await runBackup({ dbPath, backupDir, keep: 5, now: new Date(2026, 7, 1, 9, 0, 0) });
+    // Day 2: fourteen restarts through a bad power day.
+    for (let i = 0; i < 14; i++) {
+      await runBackup({ dbPath, backupDir, keep: 5, now: new Date(2026, 7, 2, 8, i, 0) });
+    }
+
+    const files = readdirSync(backupDir);
+    // Day 1's snapshot survives a restart storm on day 2 -- both days are well within
+    // the 5-day window, no matter how many snapshots day 2 produced.
+    expect(files.filter((f) => f.includes('2026-08-01'))).toHaveLength(1);
+    expect(files.filter((f) => f.includes('2026-08-02'))).toHaveLength(14);
+  });
+
+  it('prunes a whole day once it ages out of the window, even one that held several snapshots', async () => {
+    const backupDir = join(dir, 'backups');
+    // Day 1: three restarts, all destined to age out together.
+    for (let i = 0; i < 3; i++) {
+      await runBackup({ dbPath, backupDir, keep: 3, now: new Date(2026, 7, 1, 8 + i, 0, 0) });
+    }
+    for (let day = 2; day <= 5; day++) {
+      await runBackup({ dbPath, backupDir, keep: 3, now: new Date(2026, 7, day, 9, 0, 0) });
+    }
+
+    const files = readdirSync(backupDir);
+    // keep:3 as of the final (day 5) call retains days 3-5; days 1 and 2 have aged out
+    // of the window entirely -- including all three of day 1's restart snapshots.
+    expect(files.some((f) => f.includes('2026-08-01'))).toBe(false);
+    expect(files.some((f) => f.includes('2026-08-02'))).toBe(false);
+    for (const day of ['2026-08-03', '2026-08-04', '2026-08-05']) {
+      expect(files.filter((f) => f.includes(day))).toHaveLength(1);
+    }
   });
 
   it('throws a readable error when no backup folder is configured', async () => {
@@ -220,5 +263,71 @@ describe('runBackup with the real Prisma-backed VACUUM INTO strategy', () => {
       await snapshotClient?.$disconnect();
       rmSync(snapshotDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('GET/POST /api/backup expose the last backup attempt', () => {
+  const app = createApp();
+  let backupsDir: string;
+
+  beforeEach(async () => {
+    await resetDb();
+    backupsDir = mkdtempSync(join(tmpdir(), 'feedledger-route-'));
+    await prisma.setting.upsert({
+      where: { key: 'backupDir' },
+      update: { value: backupsDir },
+      create: { key: 'backupDir', value: backupsDir },
+    });
+  });
+
+  afterEach(() => rmSync(backupsDir, { recursive: true, force: true }));
+
+  it('reports no last-backup status before anything has ever run', async () => {
+    const res = await request(app).get('/api/backup');
+    expect(res.body).toMatchObject({ lastBackupAt: null, lastBackupStatus: null, lastBackupError: null });
+  });
+
+  it('records a successful run and surfaces it on GET /api/backup', async () => {
+    const run = await request(app).post('/api/backup/run');
+    expect(run.status).toBe(200);
+
+    const res = await request(app).get('/api/backup');
+    expect(res.body.lastBackupStatus).toBe('ok');
+    expect(res.body.lastBackupError).toBeNull();
+    expect(typeof res.body.lastBackupAt).toBe('string');
+    expect(new Date(res.body.lastBackupAt).toString()).not.toBe('Invalid Date');
+  });
+
+  it('records a failed run (e.g. the backup destination cannot be created) and surfaces it on GET /api/backup', async () => {
+    // Simulate a USB stick that vanished mid-session, or a disk that refuses the
+    // write: point backupDir at a path that can never be created because a *file*
+    // (not a directory) already sits where a path component needs to be.
+    const blockerFile = join(tmpdir(), `feedledger-blocker-${Date.now()}`);
+    writeFileSync(blockerFile, 'not a directory');
+    const impossibleDir = join(blockerFile, 'sub');
+    await prisma.setting.update({ where: { key: 'backupDir' }, data: { value: impossibleDir } });
+
+    try {
+      const run = await request(app).post('/api/backup/run');
+      expect(run.status).toBe(500);
+
+      const res = await request(app).get('/api/backup');
+      expect(res.body.lastBackupStatus).toBe('failed');
+      expect(res.body.lastBackupError).toBeTruthy();
+    } finally {
+      rmSync(blockerFile, { force: true });
+    }
+  });
+
+  it('does not record any status when no backup folder is configured at all', async () => {
+    await prisma.setting.update({ where: { key: 'backupDir' }, data: { value: '' } });
+    const run = await request(app).post('/api/backup/run');
+    expect(run.status).toBe(400);
+    expect(run.body.code).toBe('NO_BACKUP_DIR');
+
+    // "Not configured yet" is already its own clearly-flagged state (hasBackupDir in
+    // Settings.tsx) -- it must not also masquerade as a failed backup attempt.
+    const res = await request(app).get('/api/backup');
+    expect(res.body.lastBackupStatus).toBeNull();
   });
 });
