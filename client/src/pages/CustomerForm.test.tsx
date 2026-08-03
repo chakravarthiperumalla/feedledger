@@ -23,9 +23,9 @@ describe('CustomerForm', () => {
   it('sends both names and the opening balance in rupees', async () => {
     render(<MemoryRouter><I18nProvider><CustomerForm /></I18nProvider></MemoryRouter>);
 
-    await userEvent.type(screen.getByLabelText('nameTe'), 'కిరణ్');
-    await userEvent.type(screen.getByLabelText('nameEn'), 'Kiran');
-    await userEvent.type(screen.getByLabelText('openingBalance'), '8150');
+    await userEvent.type(screen.getByTestId('nameTe'), 'కిరణ్');
+    await userEvent.type(screen.getByTestId('nameEn'), 'Kiran');
+    await userEvent.type(screen.getByTestId('openingBalance'), '8150');
     await userEvent.click(screen.getByRole('button', { name: /చేర్చు|Add/ }));
 
     await waitFor(() => expect(posted).toHaveLength(1));
@@ -47,7 +47,7 @@ describe('CustomerForm', () => {
     }));
 
     render(<MemoryRouter><I18nProvider><CustomerForm /></I18nProvider></MemoryRouter>);
-    await userEvent.type(screen.getByLabelText('nameTe'), 'కిరణ్');
+    await userEvent.type(screen.getByTestId('nameTe'), 'కిరణ్');
     await userEvent.click(screen.getByRole('button', { name: /చేర్చు|Add/ }));
 
     // The raw English server message must never reach the screen -- only the
@@ -55,7 +55,7 @@ describe('CustomerForm', () => {
     expect(await screen.findByText(te.customer.nameless)).toBeInTheDocument();
     expect(screen.queryByText('A customer needs a name in Telugu or English')).not.toBeInTheDocument();
     // The shopkeeper's typing survives the rejected save.
-    expect(screen.getByLabelText('nameTe')).toHaveValue('కిరణ్');
+    expect(screen.getByTestId('nameTe')).toHaveValue('కిరణ్');
   });
 
   it('announces the validation error so a screen-reader user notices it', async () => {
@@ -115,12 +115,12 @@ describe('CustomerForm editing an existing customer', () => {
 
   it('shows the fetched paise balance converted to rupees in the input', async () => {
     renderEdit();
-    expect(await screen.findByLabelText('openingBalance')).toHaveValue(8150);
+    expect(await screen.findByTestId('openingBalance')).toHaveValue(8150);
   });
 
   it('sends only the fields the form owns, in rupees, never the server-owned fields', async () => {
     const getPatched = renderEdit();
-    await screen.findByLabelText('openingBalance');
+    await screen.findByTestId('openingBalance');
     await userEvent.click(screen.getByRole('button', { name: /సవరించు|Edit/ }));
 
     await waitFor(() => expect(getPatched()).not.toBeNull());

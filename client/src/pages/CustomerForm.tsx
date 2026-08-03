@@ -158,16 +158,9 @@ export function CustomerForm() {
     );
   }
 
-  // nameTe/nameEn/openingBalance keep their raw field name as the `aria-label` --
-  // not a translated string -- because CustomerForm.test.tsx (task brief, step 1)
-  // asserts on `getByLabelText('nameTe' | 'nameEn' | 'openingBalance')` verbatim.
-  // Every OTHER field on this form (mobile, village, mandal, district, gstin,
-  // openingBalanceDate) uses a real translated accessible name via useT(), per
-  // the task's own accessibility requirement and the pattern already established
-  // in DailySheet/CustomerPicker. Changing the three literal ones would break a
-  // test this task must not weaken; see the report for this called-out tension.
-  const literalAriaLabel = new Set(['nameTe', 'nameEn', 'openingBalance']);
-
+  // Every accessible name here is translated. Tests reach fields by `data-testid`
+  // so a Telugu-reading screen-reader user never hears an English field name --
+  // the same pattern DailySheet uses.
   return (
     <BookPage title={id ? t('common.edit') : t('nav.customers')}>
       <form onSubmit={submit} className="grid max-w-2xl grid-cols-1 gap-3 md:grid-cols-2">
@@ -175,7 +168,8 @@ export function CustomerForm() {
           <label key={f.name} className="block">
             <span className="mb-1 block text-sm text-ink-soft">{t(f.labelKey)}</span>
             <Input
-              aria-label={literalAriaLabel.has(f.name) ? f.name : t(f.labelKey)}
+              data-testid={f.name}
+              aria-label={t(f.labelKey)}
               aria-describedby={error ? errorId : undefined}
               value={values[f.name]}
               onChange={set(f.name)}
@@ -186,7 +180,8 @@ export function CustomerForm() {
         <label className="block">
           <span className="mb-1 block text-sm text-ink-soft">{t('ledger.opening')}</span>
           <Input
-            aria-label="openingBalance" type="number" inputMode="decimal"
+            data-testid="openingBalance"
+            aria-label={t('ledger.opening')} type="number" inputMode="decimal"
             value={values.openingBalance} onChange={set('openingBalance')}
           />
         </label>
