@@ -1,6 +1,7 @@
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { useT, type Lang } from './i18n';
+import { IndexLadder } from './pages/IndexLadder';
 
 const NAV = [
   { to: '/daily', key: 'nav.daily' },
@@ -51,6 +52,7 @@ export default function App() {
       <main className="mx-auto max-w-6xl px-4 py-6">
         <Routes>
           <Route path="/" element={<Navigate to="/daily" replace />} />
+          <Route path="/index" element={<IndexLadder />} />
         </Routes>
       </main>
     </div>

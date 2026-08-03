@@ -9,6 +9,9 @@
     "products": "Feeds",
     "settings": "Settings"
   },
+  "index": {
+    "empty": "No customers yet — the index fills in as entries are recorded."
+  },
   "ledger": {
     "date": "Date",
     "particulars": "Particulars",
