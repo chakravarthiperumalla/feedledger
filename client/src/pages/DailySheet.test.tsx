@@ -405,3 +405,65 @@ describe('DailySheet duplicate confirmation', () => {
     expect(posted[1]).toMatchObject({ customerId: 1, bags: 40, rate: 1420, confirmDuplicate: true });
   });
 });
+
+describe('DailySheet inline customer creation', () => {
+  async function fillSaleFields() {
+    await userEvent.type(screen.getByTestId('bags'), '10');
+    await userEvent.type(screen.getByTestId('rate'), '100');
+  }
+
+  it('keeps a typed name that was never committed via Enter or the "create" row -- e.g. the shopkeeper reaches straight for the feed dropdown with the mouse', async () => {
+    renderSheet();
+    await userEvent.type(screen.getByTestId('customer'), 'Ramesh');
+    // Mouse path: pick the feed directly, never pressing Enter or clicking the
+    // dropdown's "+ create" row. `newName` alone would still be null here.
+    await screen.findByRole('option', { name: 'Godrej Starter 2mm' });
+    await userEvent.selectOptions(screen.getByTestId('feed'), '7');
+    await fillSaleFields();
+    await userEvent.click(screen.getByRole('button', { name: /సేవ్ & కొత్తది|Save & New/ }));
+
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0].customerId).toBeUndefined();
+    expect(posted[0].newCustomer).toEqual({ nameEn: 'Ramesh' });
+  });
+
+  it('sends only nameEn when the shopkeeper types the name in English, letting the server transliterate the rest', async () => {
+    renderSheet();
+    await userEvent.type(screen.getByTestId('customer'), 'Ramesh');
+    await fillSaleFields();
+    await userEvent.click(screen.getByRole('button', { name: /సేవ్ & కొత్తది|Save & New/ }));
+
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0].newCustomer).toEqual({ nameEn: 'Ramesh' });
+  });
+
+  it('sends only nameTe when the shopkeeper types the name in Telugu, instead of mirroring it into nameEn too', async () => {
+    renderSheet();
+    await userEvent.type(screen.getByTestId('customer'), 'రమేష్');
+    await fillSaleFields();
+    await userEvent.click(screen.getByRole('button', { name: /సేవ్ & కొత్తది|Save & New/ }));
+
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0].newCustomer).toEqual({ nameTe: 'రమేష్' });
+  });
+
+  it('never shows the raw server error message on this Telugu-first screen, only a translated fallback', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/entries') && init?.method === 'POST') {
+        return new Response(JSON.stringify({ error: 'An entry needs a customer', code: 'VALIDATION' }), { status: 400 });
+      }
+      if (url.startsWith('/api/entries')) {
+        return new Response(JSON.stringify({ date: '2026-08-02', entries: [], totals: { sales: 0, collections: 0 } }), { status: 200 });
+      }
+      if (url.startsWith('/api/customers')) return new Response(JSON.stringify(customersFor(url)), { status: 200 });
+      if (url.startsWith('/api/products')) return new Response(JSON.stringify(products), { status: 200 });
+      return new Response('{}', { status: 200 });
+    }));
+
+    renderSheet();
+    await userEvent.click(screen.getByRole('button', { name: /^సేవ్$|^Save$/ }));
+
+    expect(await screen.findByText(te.common.saveError)).toBeInTheDocument();
+    expect(screen.queryByText('An entry needs a customer')).not.toBeInTheDocument();
+  });
+});

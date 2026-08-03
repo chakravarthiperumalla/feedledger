@@ -35,6 +35,22 @@ function safeToPaise(text: string): number {
   return Number.isFinite(n) ? toPaise(n) : 0;
 }
 
+/** Telugu occupies U+0C00-U+0C7F. */
+const TELUGU_CHAR = /[ఀ-౿]/;
+
+/**
+ * Which script field a typed name goes in. The server already fills in whichever
+ * field is missing -- it transliterates English -> Telugu, and reuses the Telugu
+ * name when only Telugu is given -- so this must send ONLY the field the shopkeeper
+ * actually typed, never mirror the same string into both. Mirroring an English-typed
+ * name into nameTe too would store it as the customer's TELUGU name (the server only
+ * transliterates when nameTe is blank), landing them under the '#' catch-all section
+ * at the bottom of the last Telugu index page instead of where they belong.
+ */
+function nameFieldForScript(name: string): { nameTe: string } | { nameEn: string } {
+  return TELUGU_CHAR.test(name) ? { nameTe: name } : { nameEn: name };
+}
+
 export function DailySheet() {
   const { t, lang } = useT();
   const [date, setDate] = useState(today());
@@ -128,7 +144,17 @@ export function DailySheet() {
     savingRef.current = true;
     setSaving(true);
     setError(null);
-    const customerRef_ = customer ? { customerId: customer.id } : { newCustomer: { nameTe: newName, nameEn: newName } };
+    // `newName` is only ever set by CustomerPicker's Enter handler or a click on its
+    // "create" row -- a shopkeeper who types a name and then reaches for the feed
+    // dropdown WITH THE MOUSE commits neither, leaving `newName` null even though the
+    // typed text is still sitting in `customerQuery`. Falling back to the live query
+    // here means the keyboard and mouse paths always agree on what gets saved.
+    const typedName = customer ? null : (newName ?? (customerQuery.trim() || null));
+    const customerRef_ = customer
+      ? { customerId: customer.id }
+      : typedName
+        ? { newCustomer: nameFieldForScript(typedName) }
+        : {};
     const body: Record<string, unknown> =
       type === 'SALE'
         ? {
@@ -164,7 +190,10 @@ export function DailySheet() {
         setPendingDuplicate({ andNew });
         return;
       }
-      setError(e instanceof Error ? e.message : String(e));
+      // Never the server's raw (English-only) message on this Telugu-first screen --
+      // a translated one always, same fallback pattern CustomerForm/Products/Settings
+      // already use for a code this screen has no more specific handling for.
+      setError(e instanceof ServerDownError ? t('common.serverDown') : t('common.saveError'));
     } finally {
       savingRef.current = false;
       setSaving(false);
