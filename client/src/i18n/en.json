@@ -96,6 +96,7 @@
     "outstanding": "Outstanding",
     "customers": "Customers",
     "recent": "Recent entries",
+    "noRecent": "No entries yet.",
     "top": "Highest balances",
     "noTop": "No customers yet.",
     "monthlySales": "Monthly sales",

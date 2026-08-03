@@ -117,4 +117,95 @@ describe('Dashboard', () => {
     expect(await screen.findByText(`${te.dashboard.months['08']}-26`)).toBeInTheDocument();
     expect(screen.queryByText('08')).not.toBeInTheDocument();
   });
+
+  it('shows recent entries with the customer name and a properly formatted amount, and keeps a voided recent row available to assistive tech', async () => {
+    const recentPayload = {
+      ...payload,
+      recent: [
+        {
+          id: 101,
+          date: '2026-08-02',
+          type: 'SALE',
+          invoiceNo: 'INV-9',
+          bags: 2,
+          weightKg: 100,
+          rate: 175000,
+          amount: 350000,
+          debit: 350000,
+          credit: 0,
+          remarks: null,
+          voidedAt: null,
+          customer: { id: 3, nameTe: 'రాము', nameEn: 'Ramu', pageNumber: 7 },
+          product: { company: 'ABC', name: 'Feed X', size: '50kg' },
+        },
+        {
+          id: 102,
+          date: '2026-08-01',
+          type: 'PAYMENT',
+          invoiceNo: null,
+          bags: null,
+          weightKg: null,
+          rate: null,
+          amount: 125000,
+          debit: 0,
+          credit: 125000,
+          remarks: null,
+          voidedAt: '2026-08-01T10:00:00.000Z',
+          customer: { id: 4, nameTe: 'సీత', nameEn: 'Sita', pageNumber: 9 },
+          product: null,
+        },
+      ],
+    };
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(recentPayload), { status: 200 })));
+    renderPage();
+
+    expect(await screen.findByText('రాము')).toBeInTheDocument();
+    expect(screen.getByText('₹3,500.00')).toBeInTheDocument();
+
+    // The second recent row is voided: strikethrough alone is a visual-only cue,
+    // so LedgerTable's sr-only announcement must still reach assistive tech here,
+    // same as every other table in the app.
+    expect(screen.getByText(te.ledger.voided)).toBeInTheDocument();
+    const voidedRow = screen.getByText('సీత').closest('tr')!;
+    expect(voidedRow.className).toMatch(/line-through/);
+  });
+
+  it('opens the customer ledger when a recent entry is activated', async () => {
+    const recentPayload = {
+      ...payload,
+      recent: [
+        {
+          id: 101,
+          date: '2026-08-02',
+          type: 'SALE',
+          invoiceNo: 'INV-9',
+          bags: 2,
+          weightKg: 100,
+          rate: 175000,
+          amount: 350000,
+          debit: 350000,
+          credit: 0,
+          remarks: null,
+          voidedAt: null,
+          customer: { id: 3, nameTe: 'రాము', nameEn: 'Ramu', pageNumber: 7 },
+          product: { company: 'ABC', name: 'Feed X', size: '50kg' },
+        },
+      ],
+    };
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(recentPayload), { status: 200 })));
+    renderPage();
+
+    const entry = await screen.findByRole('button', { name: /రాము/ });
+    expect(entry.closest('a')).toBeNull();
+    await userEvent.click(entry);
+    expect(await screen.findByText('ledger page')).toBeInTheDocument();
+  });
+
+  it('does not look broken with no recent entries on a fresh install', async () => {
+    const freshPayload = { ...payload, recent: [] };
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(freshPayload), { status: 200 })));
+    renderPage();
+    expect(await screen.findByText(te.dashboard.noRecent)).toBeInTheDocument();
+    expect(en.dashboard.noRecent).toBeTruthy();
+  });
 });

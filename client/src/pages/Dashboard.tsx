@@ -4,17 +4,38 @@ import {
   Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis, type TooltipProps,
 } from 'recharts';
 import { api, ServerDownError } from '@/lib/api';
-import { formatINR } from '@/lib/format';
+import { formatDate, formatINR } from '@/lib/format';
 import { useT } from '@/i18n';
 import { BookPage } from '@/components/book/BookPage';
 import { DottedLeader } from '@/components/book/DottedLeader';
+import { LedgerTable, type Column } from '@/components/book/LedgerTable';
+
+/** One row of `GET /api/dashboard`'s `recent` array -- the same shape
+ * LedgerPage and DailySheet already render (a ledger entry with its
+ * customer and product joined in), not a bespoke summary shape. */
+type RecentRow = {
+  id: number;
+  date: string;
+  type: string;
+  invoiceNo: string | null;
+  bags: number | null;
+  weightKg: number | null;
+  rate: number | null;
+  amount: number;
+  debit: number;
+  credit: number;
+  remarks: string | null;
+  voidedAt: string | null;
+  customer: { id: number; nameTe: string; nameEn: string; pageNumber: number };
+  product: { company: string; name: string; size: string } | null;
+};
 
 type Summary = {
   today: { sales: number; collections: number };
   outstanding: number;
   customerCount: number;
   topCustomers: { id: number; nameTe: string; nameEn: string; currentBalance: number; pageNumber: number }[];
-  recent: { id: number; date: string; amount: number; customer: { nameTe: string; nameEn: string } }[];
+  recent: RecentRow[];
   monthly: { month: string; sales: number; collections: number }[];
 };
 
@@ -130,6 +151,37 @@ export function Dashboard() {
     collectionsPaise: m.collections,
   }));
 
+  // Same particulars fallback LedgerPage and DailySheet already use: a row with
+  // no product (e.g. a PAYMENT) falls back to its translated transaction type.
+  const particulars = (r: RecentRow) =>
+    r.product ? `${r.product.company} ${r.product.name} ${r.product.size}` : t(`ledger.types.${r.type}`);
+
+  const recentColumns: Column<RecentRow>[] = [
+    { key: 'date', header: t('ledger.date'), render: (r) => formatDate(r.date) },
+    {
+      key: 'customer',
+      header: t('entry.customer'),
+      render: (r) => (
+        // A `<button>` here, not the whole `<tr>`, for the same reason the
+        // top-customers panel below uses `DottedLeader`'s onClick rather than
+        // wrapping the row in a `<Link>`: LedgerTable renders a real `<table>`
+        // with no per-row click hook of its own (and it is out of scope to add
+        // one here), so the customer's name is the one interactive element a
+        // shopkeeper activates to open that customer's ledger.
+        <button
+          type="button"
+          onClick={() => navigate(`/ledger/${r.customer.id}`)}
+          className="text-left font-semibold text-ink hover:underline focus-visible:outline-2 focus-visible:outline-brand"
+        >
+          {lang === 'en' ? r.customer.nameEn : r.customer.nameTe}
+        </button>
+      ),
+    },
+    { key: 'particulars', header: t('ledger.particulars'), render: particulars },
+    { key: 'debit', header: t('ledger.debit'), align: 'right', render: (r) => (r.debit ? formatINR(r.debit) : '') },
+    { key: 'credit', header: t('ledger.credit'), align: 'right', render: (r) => (r.credit ? formatINR(r.credit) : '') },
+  ];
+
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -138,6 +190,15 @@ export function Dashboard() {
         <Stat label={t('dashboard.outstanding')} value={formatINR(data.outstanding)} />
         <Stat label={t('dashboard.customers')} value={String(data.customerCount)} />
       </div>
+
+      <BookPage title={t('dashboard.recent')}>
+        <LedgerTable
+          columns={recentColumns}
+          rows={data.recent}
+          empty={t('dashboard.noRecent')}
+          voidedLabel={t('ledger.voided')}
+        />
+      </BookPage>
 
       <BookPage title={t('dashboard.monthlySales')}>
         <div className="h-64">
