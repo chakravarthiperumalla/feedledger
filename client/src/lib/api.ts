@@ -20,8 +20,21 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
     throw new ServerDownError('Service not reachable');
   }
   const text = await res.text();
-  const data = text ? JSON.parse(text) : null;
-  if (!res.ok) throw new ApiError(res.status, data?.error ?? 'Request failed', data?.code);
+  let data: unknown = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      // Non-JSON body (e.g. an HTML error page from a misconfigured proxy) — surface a
+      // typed, readable error instead of letting a raw SyntaxError escape.
+      const message = res.ok ? 'Unexpected response from server' : `Request failed (${res.status})`;
+      throw new ApiError(res.status, message, 'INVALID_RESPONSE');
+    }
+  }
+  if (!res.ok) {
+    const errData = data as { error?: string; code?: string } | null;
+    throw new ApiError(res.status, errData?.error ?? 'Request failed', errData?.code);
+  }
   return data as T;
 }
 

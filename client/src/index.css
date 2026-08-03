@@ -37,6 +37,9 @@ html.dark {
 }
 
 html { font-size: calc(100% * var(--font-scale, 1)); }
+/* The page body must never scroll sideways; a narrow phone header scrolls its own
+   nav strip internally instead (see App.tsx) rather than widening the page. */
+html, body { overflow-x: hidden; }
 body { @apply bg-neutral-100 text-ink font-sans; }
 html.dark body { @apply bg-neutral-900; }
 

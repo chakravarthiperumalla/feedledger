@@ -1,7 +1,9 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { I18nProvider, useT } from './index';
+
+const STORAGE_KEY = 'feedledger.lang';
 
 function Probe() {
   const { t, lang, setLang } = useT();
@@ -31,5 +33,18 @@ describe('i18n', () => {
     }
     render(<I18nProvider><Missing /></I18nProvider>);
     expect(screen.getByTestId('x')).toHaveTextContent('nope.missing');
+  });
+
+  describe('invalid persisted language', () => {
+    beforeEach(() => {
+      localStorage.clear();
+    });
+
+    it('falls back to Telugu rather than rendering raw keys', () => {
+      localStorage.setItem(STORAGE_KEY, 'fr');
+      render(<I18nProvider><Probe /></I18nProvider>);
+      expect(screen.getByTestId('lang')).toHaveTextContent('te');
+      expect(screen.getByTestId('label')).toHaveTextContent('రోజువారీ');
+    });
   });
 });

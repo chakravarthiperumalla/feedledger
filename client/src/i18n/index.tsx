@@ -18,10 +18,15 @@ function lookup(bundle: unknown, key: string): string {
   return typeof value === 'string' ? value : key;
 }
 
+function isLang(value: string | null): value is Lang {
+  return value === 'te' || value === 'en';
+}
+
 export function I18nProvider({ children }: { children: React.ReactNode }) {
-  const [lang, setLangState] = useState<Lang>(
-    () => (localStorage.getItem(STORAGE_KEY) as Lang) ?? 'te',
-  );
+  const [lang, setLangState] = useState<Lang>(() => {
+    const stored = localStorage.getItem(STORAGE_KEY);
+    return isLang(stored) ? stored : 'te';
+  });
 
   const setLang = useCallback((l: Lang) => {
     setLangState(l);
