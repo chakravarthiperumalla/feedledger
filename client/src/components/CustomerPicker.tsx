@@ -139,6 +139,7 @@ export function CustomerPicker({
             <li>
               <button
                 type="button"
+                data-testid="create-customer"
                 onClick={() => { onCreate(query.trim()); onQueryChange(''); }}
                 className="w-full px-3 py-2 text-left text-brand"
               >

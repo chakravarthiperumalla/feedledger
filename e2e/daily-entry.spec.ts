@@ -15,8 +15,11 @@ test('a new customer typed on the daily sheet gets a ledger page and an index en
   // The inputs already carry data-testid="customer"/"bags"/"rate" for exactly this
   // reason (the same brief test already used getByTestId for 'amount'), so this
   // uses those instead: stable regardless of which language is active.
+  // The dropdown's create option is reached by test id, not by its text: the main
+  // navigation now has an "add customer" link carrying the same words, so matching
+  // on text alone is ambiguous.
   await page.getByTestId('customer').fill(NAME);
-  await page.getByText(/కొత్త కస్టమర్|Create new customer/).click();
+  await page.getByTestId('create-customer').click();
 
   await page.getByTestId('bags').fill('40');
   await page.getByTestId('rate').fill('1420');
