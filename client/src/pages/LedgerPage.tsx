@@ -11,7 +11,7 @@ type Row = {
   id: number; date: string; type: string; invoiceNo: string | null;
   bags: number | null; weightKg: number | null; rate: number | null; amount: number;
   debit: number; credit: number; runningBalance: number; remarks: string | null;
-  voidedAt: string | null;
+  voidedAt: string | null; reversalOfId: number | null;
   product: { company: string; name: string; size: string } | null;
 };
 
@@ -25,33 +25,77 @@ type Ledger = {
 /** The three ways this fetch can end up without a `Ledger` to show. */
 type LoadError = 'notFound' | 'down' | 'unknown';
 
+/** Fetches one customer's ledger, mapping a rejection onto the same three
+ *  outcomes the initial load and a post-void refresh both need to react to. */
+async function fetchLedger(id: string | undefined): Promise<{ data: Ledger } | { error: LoadError }> {
+  try {
+    const data = await api.get<Ledger>(`/api/customers/${id}/ledger`);
+    return { data };
+  } catch (err) {
+    // A shopkeeper who mistyped a URL or clicked a stale link gets a readable
+    // message, never a blank screen or an uncaught rejection.
+    if (err instanceof ApiError && err.status === 404) return { error: 'notFound' };
+    if (err instanceof ServerDownError) return { error: 'down' };
+    return { error: 'unknown' };
+  }
+}
+
 export function LedgerPage() {
   const { id } = useParams();
   const { t, lang } = useT();
   const [data, setData] = useState<Ledger | null>(null);
   const [error, setError] = useState<LoadError | null>(null);
+  // The entry id currently asking "are you sure?" before it is voided -- an inline
+  // confirmation, translated, never `window.confirm()` (its OK/Cancel chrome can't
+  // be translated, and DailySheet's duplicate-warning bar already establishes this
+  // in-page pattern for exactly the same reason).
+  const [pendingVoidId, setPendingVoidId] = useState<number | null>(null);
+  const [voiding, setVoiding] = useState(false);
+  const [voidError, setVoidError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     setData(null);
     setError(null);
-    api.get<Ledger>(`/api/customers/${id}/ledger`).then(
-      (d) => {
-        if (!cancelled) setData(d);
-      },
-      (err) => {
-        if (cancelled) return;
-        // A shopkeeper who mistyped a URL or clicked a stale link gets a readable
-        // message, never a blank screen or an uncaught rejection.
-        if (err instanceof ApiError && err.status === 404) setError('notFound');
-        else if (err instanceof ServerDownError) setError('down');
-        else setError('unknown');
-      },
-    );
+    fetchLedger(id).then((result) => {
+      if (cancelled) return;
+      if ('data' in result) setData(result.data);
+      else setError(result.error);
+    });
     return () => {
       cancelled = true;
     };
   }, [id]);
+
+  function askVoid(rowId: number) {
+    setVoidError(null);
+    setPendingVoidId(rowId);
+  }
+
+  function cancelVoid() {
+    setPendingVoidId(null);
+  }
+
+  async function confirmVoid(rowId: number) {
+    setVoiding(true);
+    setVoidError(null);
+    try {
+      await api.post(`/api/entries/${rowId}/void`, {});
+      setPendingVoidId(null);
+      // Reload from the server rather than patching local state by hand: the
+      // reversal row, the new running balances and the new closing balance all
+      // come from the same recompute the server already did on void.
+      const result = await fetchLedger(id);
+      if ('data' in result) setData(result.data);
+      else setError(result.error);
+    } catch (err) {
+      // Never the raw server message -- a translated one, same fallback pattern
+      // every other screen uses.
+      setVoidError(err instanceof ServerDownError ? t('common.serverDown') : t('common.saveError'));
+    } finally {
+      setVoiding(false);
+    }
+  }
 
   if (error) {
     const message = error === 'notFound' ? t('ledger.notFound')
@@ -104,6 +148,45 @@ export function LedgerPage() {
     // note) was silently lost — `particulars` only ever fell back to `remarks` when
     // there was no product. A dedicated column means a remark is never dropped.
     { key: 'remarks', header: t('ledger.remarks'), render: (r) => r.remarks ?? '' },
+    {
+      key: 'actions',
+      header: '',
+      render: (r) => {
+        // A voided row and the reversal that cancels it both refuse the server's
+        // own void endpoint with a 400 -- neither offers the action at all here.
+        if (r.voidedAt || r.reversalOfId) return null;
+        if (pendingVoidId === r.id) {
+          return (
+            <span className="flex items-center justify-end gap-2 whitespace-nowrap">
+              <span className="text-sm text-due">{t('entry.voidConfirm')}</span>
+              <Button
+                type="button"
+                variant="danger"
+                size="sm"
+                disabled={voiding}
+                onClick={() => void confirmVoid(r.id)}
+              >
+                {t('entry.confirm')}
+              </Button>
+              <Button type="button" variant="outline" size="sm" disabled={voiding} onClick={cancelVoid}>
+                {t('entry.cancel')}
+              </Button>
+            </span>
+          );
+        }
+        return (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-testid={`void-${r.id}`}
+            onClick={() => askVoid(r.id)}
+          >
+            {t('entry.void')}
+          </Button>
+        );
+      },
+    },
   ];
 
   const name = lang === 'en' ? data.customer.nameEn : data.customer.nameTe;
@@ -142,6 +225,12 @@ export function LedgerPage() {
         empty={t('ledger.noEntries')}
         voidedLabel={t('ledger.voided')}
       />
+
+      {voidError && (
+        <p role="alert" className="mt-2 text-due">
+          {voidError}
+        </p>
+      )}
 
       {/* Label and amount share one span, not two, deliberately: the closing balance
           is structurally always equal to the LAST row's running balance (that is

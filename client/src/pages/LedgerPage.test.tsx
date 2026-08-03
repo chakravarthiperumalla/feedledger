@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { I18nProvider } from '@/i18n';
+import te from '@/i18n/te.json';
 import { LedgerPage } from './LedgerPage';
 
 const payload = {
@@ -13,13 +15,13 @@ const payload = {
       id: 1, date: '2026-08-02', type: 'SALE', invoiceNo: 'FL-2026-0001',
       bags: 40, weightKg: 1000, rate: 142000, amount: 5680000,
       debit: 5680000, credit: 0, runningBalance: 600000, remarks: null,
-      voidedAt: null, product: { company: 'CP', name: 'Grower', size: '3mm' },
+      voidedAt: null, reversalOfId: null, product: { company: 'CP', name: 'Grower', size: '3mm' },
     },
     {
       id: 2, date: '2026-08-03', type: 'PAYMENT', invoiceNo: null,
       bags: null, weightKg: null, rate: null, amount: 200000,
       debit: 0, credit: 200000, runningBalance: 400000, remarks: 'UPI',
-      voidedAt: null, product: null,
+      voidedAt: null, reversalOfId: null, product: null,
     },
   ],
 };
@@ -95,5 +97,89 @@ describe('LedgerPage', () => {
     expect(await screen.findAllByText('₹4,000.00')).not.toHaveLength(0);
     expect(screen.queryByText(/^-₹/)).not.toBeInTheDocument();
     expect(screen.getAllByText('(జమ)').length).toBeGreaterThan(0);
+  });
+});
+
+describe('LedgerPage voiding an entry', () => {
+  it('offers a void action on an eligible row, asks for confirmation inline, then voids and refreshes the ledger', async () => {
+    let voided = false;
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.includes('/void')) {
+        voided = true;
+        return new Response(
+          JSON.stringify({ original: { ...payload.rows[0], voidedAt: '2026-08-04T00:00:00.000Z' }, reversal: { id: 3 } }),
+          { status: 200 },
+        );
+      }
+      if (voided) {
+        return new Response(JSON.stringify({
+          ...payload,
+          closingBalance: -5280000,
+          rows: [
+            { ...payload.rows[0], voidedAt: '2026-08-04T00:00:00.000Z' },
+            payload.rows[1],
+            {
+              id: 3, date: '2026-08-04', type: 'ADJUSTMENT', invoiceNo: null,
+              bags: null, weightKg: null, rate: null, amount: 5680000,
+              debit: 0, credit: 5680000, runningBalance: -5280000, remarks: 'Reversal of FL-2026-0001',
+              voidedAt: null, reversalOfId: 1, product: null,
+            },
+          ],
+        }), { status: 200 });
+      }
+      return new Response(JSON.stringify(payload), { status: 200 });
+    }));
+
+    renderAt('/ledger/1');
+    await screen.findByText('FL-2026-0001');
+
+    await userEvent.click(screen.getByTestId('void-1'));
+    expect(await screen.findByText(te.entry.voidConfirm)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: te.entry.confirm }));
+
+    await waitFor(() => expect(voided).toBe(true));
+    // Refreshed: the reversal row is now visible alongside the still-visible original.
+    expect(await screen.findByText('Reversal of FL-2026-0001')).toBeInTheDocument();
+    expect(screen.getByText('FL-2026-0001')).toBeInTheDocument();
+  });
+
+  it('lets the shopkeeper cancel the void confirmation without calling the endpoint', async () => {
+    const postSpy = vi.fn();
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('/void')) { postSpy(); return new Response('{}', { status: 200 }); }
+      return new Response(JSON.stringify(payload), { status: 200 });
+    }));
+
+    renderAt('/ledger/1');
+    await screen.findByText('FL-2026-0001');
+
+    await userEvent.click(screen.getByTestId('void-1'));
+    await screen.findByText(te.entry.voidConfirm);
+    await userEvent.click(screen.getByRole('button', { name: te.entry.cancel }));
+
+    expect(screen.queryByText(te.entry.voidConfirm)).not.toBeInTheDocument();
+    expect(postSpy).not.toHaveBeenCalled();
+  });
+
+  it('does not offer a void action on an already-voided row or a reversal row', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      ...payload,
+      rows: [
+        { ...payload.rows[0], voidedAt: '2026-08-04T00:00:00.000Z' },
+        {
+          id: 3, date: '2026-08-04', type: 'ADJUSTMENT', invoiceNo: null,
+          bags: null, weightKg: null, rate: null, amount: 5680000,
+          debit: 0, credit: 5680000, runningBalance: -5280000, remarks: 'Reversal of FL-2026-0001',
+          voidedAt: null, reversalOfId: 1, product: null,
+        },
+      ],
+    }), { status: 200 })));
+
+    renderAt('/ledger/1');
+    await screen.findByText('FL-2026-0001');
+
+    expect(screen.queryByTestId('void-1')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('void-3')).not.toBeInTheDocument();
   });
 });
