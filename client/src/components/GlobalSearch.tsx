@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '@/lib/api';
-import { formatINR, formatDate } from '@/lib/format';
+import { formatINR, formatDate, formatBalance } from '@/lib/format';
 import { useT } from '@/i18n';
 import { Input } from '@/components/ui/input';
 
@@ -122,7 +122,7 @@ export function GlobalSearch() {
                 }}
               >
                 <span>{lang === 'en' ? c.nameEn : c.nameTe} · p.{c.pageNumber}</span>
-                <span className="tabular-nums">{formatINR(c.currentBalance)}</span>
+                <span className="tabular-nums">{formatBalance(c.currentBalance, t('ledger.credit'))}</span>
               </button>
             </li>
           ))}

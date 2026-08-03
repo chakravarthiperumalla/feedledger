@@ -4,7 +4,7 @@ import {
   Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis, type TooltipProps,
 } from 'recharts';
 import { api, ServerDownError } from '@/lib/api';
-import { formatDate, formatINR } from '@/lib/format';
+import { formatDate, formatINR, formatBalance } from '@/lib/format';
 import { useT } from '@/i18n';
 import { BookPage } from '@/components/book/BookPage';
 import { DottedLeader } from '@/components/book/DottedLeader';
@@ -136,12 +136,11 @@ export function Dashboard() {
   // The server's "highest balances" list is simply the top 5 customers ordered by
   // balance, not filtered to debtors only -- a shop with fewer than 5 customers in
   // debt will have a zero- or negative-balance (credit / advance) customer show up
-  // here too. Same rule LedgerPage already applies to every balance it renders: a
-  // bare "-₹400.00" reads like a typo, so a credit balance gets the absolute
-  // figure plus an explicit tag instead of a naked minus sign.
-  const renderBalance = (paise: number): string => (
-    paise >= 0 ? formatINR(paise) : `${formatINR(Math.abs(paise))} (${t('ledger.credit')})`
-  );
+  // here too. Same shared rule LedgerPage, IndexLadder, CustomerPicker and
+  // GlobalSearch all render a balance through: a bare "-₹400.00" reads like a typo,
+  // so a credit balance gets the absolute figure plus an explicit tag instead of a
+  // naked minus sign.
+  const renderBalance = (paise: number): string => formatBalance(paise, t('ledger.credit'));
 
   const chart: ChartRow[] = data.monthly.map((m) => ({
     month: monthLabel(m.month, t),

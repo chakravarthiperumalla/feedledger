@@ -127,4 +127,17 @@ describe('IndexLadder', () => {
     renderPage();
     expect(await screen.findByText(te.common.loadError)).toBeInTheDocument();
   });
+
+  it('labels a customer in credit with a tag instead of a bare minus sign, like the ledger and dashboard pages do', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      script: 'te',
+      sections: [
+        { section: 'ల', customers: [{ id: 3, nameTe: 'లత', nameEn: 'Latha', pageNumber: 4, currentBalance: -190000, village: 'X' }] },
+      ],
+    }), { status: 200 })));
+    renderPage();
+    expect(await screen.findByText('లత')).toBeInTheDocument();
+    expect(screen.getByText(`₹1,900.00 (${te.ledger.credit})`)).toBeInTheDocument();
+    expect(screen.queryByText(/^-₹/)).not.toBeInTheDocument();
+  });
 });

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
-import { formatINR } from '@/lib/format';
+import { formatBalance } from '@/lib/format';
 import { useT } from '@/i18n';
 import { Input } from '@/components/ui/input';
 
@@ -130,7 +130,7 @@ export function CustomerPicker({
               >
                 <span>{label(c)} · p.{c.pageNumber}</span>
                 <span className={c.currentBalance > 0 ? 'text-due' : 'text-brand'}>
-                  {formatINR(c.currentBalance)}
+                  {formatBalance(c.currentBalance, t('ledger.credit'))}
                 </span>
               </button>
             </li>

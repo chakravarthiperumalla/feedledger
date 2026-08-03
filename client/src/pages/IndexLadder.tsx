@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, ServerDownError } from '@/lib/api';
-import { formatINR } from '@/lib/format';
+import { formatBalance } from '@/lib/format';
 import { useT } from '@/i18n';
 import { BookPage } from '@/components/book/BookPage';
 import { SectionHeading } from '@/components/book/SectionHeading';
@@ -133,7 +133,7 @@ export function IndexLadder() {
                 <DottedLeader
                   key={c.id}
                   left={script === 'en' ? c.nameEn : c.nameTe}
-                  right={formatINR(c.currentBalance)}
+                  right={formatBalance(c.currentBalance, t('ledger.credit'))}
                   meta={`p.${c.pageNumber}`}
                   muted={c.currentBalance === 0}
                   onClick={() => navigate(`/ledger/${c.id}`)}

@@ -8,6 +8,7 @@ import { DailySheet } from './DailySheet';
 
 const customers = [
   { id: 1, nameTe: 'కిరణ్', nameEn: 'Kiran', pageNumber: 18, currentBalance: 815000, mobile: '9876543210', village: 'Repalle' },
+  { id: 2, nameTe: 'లత', nameEn: 'Latha', pageNumber: 4, currentBalance: -190000, mobile: '9000000000', village: 'Guntur' },
 ];
 const products = [
   { id: 7, company: 'CP', name: 'Grower', size: '3mm', bagWeightKg: 25, lastRate: 142000 },
@@ -161,6 +162,16 @@ describe('DailySheet', () => {
     await userEvent.clear(screen.getByTestId('rate'));
     await userEvent.selectOptions(screen.getByTestId('feed'), '8');
     expect(screen.getByTestId('rate')).toHaveValue(1500);
+  });
+
+  it('labels a customer in credit with a tag in the picker dropdown, instead of a bare minus sign', async () => {
+    renderSheet();
+    await userEvent.type(screen.getByTestId('customer'), 'లత');
+    // Wait for the real match itself, not just any element containing the typed
+    // text -- the dropdown's own "+ create new customer: లత" row also contains it
+    // and would otherwise satisfy a looser wait before the debounced search resolves.
+    expect(await screen.findByText(`₹1,900.00 (${te.ledger.credit})`)).toBeInTheDocument();
+    expect(screen.queryByText(/^-₹/)).not.toBeInTheDocument();
   });
 
   it('gives every field a translated accessible name instead of an English literal', async () => {

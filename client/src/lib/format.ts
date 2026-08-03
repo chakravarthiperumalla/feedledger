@@ -2,6 +2,23 @@ import { formatINR as sharedFormat } from '@shared/money';
 
 export const formatINR = sharedFormat;
 
+/**
+ * A negative balance means the customer has paid in advance -- the shop owes THEM,
+ * not the other way round. A bare "-₹4,000.00" reads to a shopkeeper skimming the
+ * page like a typo or a misplaced entry, so a credit balance is shown as the
+ * absolute amount plus an explicit credit tag instead of a naked minus sign. A zero
+ * or positive balance (the ordinary "customer owes the shop" case) renders exactly
+ * as `formatINR` gives it, unchanged.
+ *
+ * `creditLabel` is passed in already translated (e.g. `t('ledger.credit')`) since
+ * this module has no access to i18n. The single shared implementation LedgerPage
+ * and Dashboard's own credit treatment established -- IndexLadder, CustomerPicker
+ * and GlobalSearch reuse it here rather than each copying the same rule again.
+ */
+export function formatBalance(paise: number, creditLabel: string): string {
+  return paise >= 0 ? formatINR(paise) : `${formatINR(Math.abs(paise))} (${creditLabel})`;
+}
+
 /** Integer kg -> "1.000" tons, blank when unknown. */
 export function formatTons(weightKg: number | null | undefined): string {
   return weightKg == null ? '' : (weightKg / 1000).toFixed(3);

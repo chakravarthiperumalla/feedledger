@@ -96,6 +96,20 @@ describe('GlobalSearch', () => {
     expect(screen.queryByText('150000')).not.toBeInTheDocument();
   });
 
+  it('labels a customer in credit with a tag instead of a bare minus sign, like the ledger and dashboard pages do', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      customers: [{ id: 2, nameTe: 'లత', nameEn: 'Latha', pageNumber: 4, currentBalance: -190000 }],
+      entries: [],
+    }), { status: 200 })));
+    renderApp();
+    pressKey(document.body, '/');
+    await userEvent.type(screen.getByTestId('global-search'), 'Latha');
+
+    expect(await screen.findByText(/లత/)).toBeInTheDocument();
+    expect(screen.getByText(`₹1,900.00 (${te.ledger.credit})`)).toBeInTheDocument();
+    expect(screen.queryByText(/^-₹/)).not.toBeInTheDocument();
+  });
+
   it('shows a translated "no matches" message instead of an empty silent list', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(
       JSON.stringify({ customers: [], entries: [] }),
