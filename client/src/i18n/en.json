@@ -43,6 +43,7 @@
   },
   "entry": {
     "customer": "Customer",
+    "type": "Type",
     "feed": "Feed",
     "save": "Save",
     "saveNew": "Save & New",
@@ -51,6 +52,7 @@
     "confirm": "Yes, save it",
     "cancel": "Cancel",
     "void": "Void",
+    "searchFailed": "Search failed. Please try again.",
     "paymentMode": "Payment mode",
     "paymentModes": {
       "CASH": "Cash",

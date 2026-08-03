@@ -15,25 +15,36 @@ export type PickedCustomer = {
  * `onPick` takes `PickedCustomer | null` -- clearing a selection (the shopkeeper
  * types over an already-picked name) is a real, admitted case in the type, not a
  * `null as never` lie told to the compiler for a case the prop's type didn't allow.
+ *
+ * `query`/`onQueryChange` lift the typed search text to the parent: `DailySheet`'s
+ * `resetRow()` (Esc, a successful save) must be able to clear a half-typed name even
+ * though this component owns the dropdown/matches state around it.
  */
 export function CustomerPicker({
-  value, onPick, onCreate, inputRef,
+  value, onPick, onCreate, inputRef, query, onQueryChange,
 }: {
   value: PickedCustomer | null;
   onPick: (c: PickedCustomer | null) => void;
   onCreate: (name: string) => void;
   inputRef?: React.RefObject<HTMLInputElement | null>;
+  query: string;
+  onQueryChange: (q: string) => void;
 }) {
   const { t, lang } = useT();
-  const [query, setQuery] = useState('');
   const [matches, setMatches] = useState<PickedCustomer[]>([]);
   const [highlight, setHighlight] = useState(0);
+  // Distinguishes "nothing matched" from "we couldn't ask the server". Conflating the
+  // two would offer "+ create new customer" on a network hiccup just as readily as on
+  // a genuine no-match -- the same phantom-account outcome the search-filtering bug
+  // caused, just triggered by a rejection instead of an over-eager client-side filter.
+  const [searchFailed, setSearchFailed] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     const q = query.trim();
     if (!q) {
       setMatches([]);
+      setSearchFailed(false);
       return;
     }
     if (timer.current) clearTimeout(timer.current);
@@ -41,17 +52,17 @@ export function CustomerPicker({
       api
         .get<PickedCustomer[]>(`/api/customers?query=${encodeURIComponent(q)}`)
         .then((cs) => {
-          // The server already filters by query, but this screen's correctness --
-          // notably "offer to create when nothing matches" -- must not depend on
-          // that alone. Filtering again here on the exact text typed keeps the
-          // dropdown honest even against a search endpoint that returns a broader
-          // candidate set (e.g. a fuzzy or paginated backend).
-          const needle = q.toLowerCase();
-          const filtered = cs.filter(
-            (c) => c.nameTe.includes(q) || c.nameEn.toLowerCase().includes(needle),
-          );
-          setMatches(filtered);
+          // Trust the server: `GET /api/customers?query=` already searches nameTe,
+          // nameEn, mobile, AND village. Re-filtering here to name-only would throw
+          // away a real match (e.g. disambiguating by mobile number) and wrongly
+          // offer to create a duplicate/phantom customer instead.
+          setMatches(cs);
           setHighlight(0);
+          setSearchFailed(false);
+        })
+        .catch(() => {
+          setMatches([]);
+          setSearchFailed(true);
         });
     }, 120);
   }, [query]);
@@ -59,6 +70,11 @@ export function CustomerPicker({
   const label = (c: PickedCustomer) => (lang === 'en' ? c.nameEn : c.nameTe);
 
   function handleKey(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.ctrlKey && e.key === 'Enter') {
+      // Ctrl+Enter belongs to the sheet's save shortcut, not this dropdown -- let it
+      // bubble untouched so the form's onKeyDown handler can save from this field too.
+      return;
+    }
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       setHighlight((h) => Math.min(h + 1, matches.length - 1));
@@ -75,11 +91,13 @@ export function CustomerPicker({
       e.stopPropagation();
       if (matches[highlight]) {
         onPick(matches[highlight]);
-        setQuery('');
+        onQueryChange('');
         setMatches([]);
-      } else if (query.trim()) {
+      } else if (query.trim() && !searchFailed) {
+        // Do NOT offer/accept "create" on a failed search -- the customer may well
+        // already exist and we simply couldn't ask.
         onCreate(query.trim());
-        setQuery('');
+        onQueryChange('');
       }
     }
   }
@@ -88,10 +106,11 @@ export function CustomerPicker({
     <div className="relative">
       <Input
         ref={inputRef}
-        aria-label="customer"
+        data-testid="customer"
+        aria-label={t('entry.customer')}
         value={value ? label(value) : query}
         onChange={(e) => {
-          setQuery(e.target.value);
+          onQueryChange(e.target.value);
           if (value) onPick(null);
         }}
         onKeyDown={handleKey}
@@ -104,7 +123,7 @@ export function CustomerPicker({
             <li key={c.id}>
               <button
                 type="button"
-                onClick={() => { onPick(c); setQuery(''); }}
+                onClick={() => { onPick(c); onQueryChange(''); }}
                 className={`flex w-full justify-between px-3 py-2 text-left ${
                   i === highlight ? 'bg-brand/10' : ''
                 }`}
@@ -116,16 +135,19 @@ export function CustomerPicker({
               </button>
             </li>
           ))}
-          {matches.length === 0 && (
+          {matches.length === 0 && !searchFailed && (
             <li>
               <button
                 type="button"
-                onClick={() => { onCreate(query.trim()); setQuery(''); }}
+                onClick={() => { onCreate(query.trim()); onQueryChange(''); }}
                 className="w-full px-3 py-2 text-left text-brand"
               >
                 + {t('entry.newCustomer')}: {query}
               </button>
             </li>
+          )}
+          {searchFailed && (
+            <li className="px-3 py-2 text-left text-due">{t('entry.searchFailed')}</li>
           )}
         </ul>
       )}

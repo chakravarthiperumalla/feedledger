@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { I18nProvider } from '@/i18n';
@@ -7,13 +7,30 @@ import te from '../i18n/te.json';
 import { DailySheet } from './DailySheet';
 
 const customers = [
-  { id: 1, nameTe: 'కిరణ్', nameEn: 'Kiran', pageNumber: 18, currentBalance: 815000 },
+  { id: 1, nameTe: 'కిరణ్', nameEn: 'Kiran', pageNumber: 18, currentBalance: 815000, mobile: '9876543210', village: 'Repalle' },
 ];
 const products = [
   { id: 7, company: 'CP', name: 'Grower', size: '3mm', bagWeightKg: 25, lastRate: 142000 },
+  { id: 8, company: 'Godrej', name: 'Starter', size: '2mm', bagWeightKg: 25, lastRate: 150000 },
 ];
 
 let posted: any[] = [];
+
+/** Mimics the server's real behaviour: `GET /api/customers?query=` searches FOUR
+ *  columns (nameTe, nameEn, mobile, village), not just the two names. Tests that
+ *  rely on "nothing matches" must pick a query that genuinely matches none of
+ *  those columns, exactly like the real backend would require. */
+function customersFor(url: string) {
+  const q = new URL(url, 'http://x').searchParams.get('query') ?? '';
+  const needle = q.toLowerCase();
+  return customers.filter(
+    (c) =>
+      c.nameTe.includes(q) ||
+      c.nameEn.toLowerCase().includes(needle) ||
+      c.mobile.includes(q) ||
+      c.village.toLowerCase().includes(needle),
+  );
+}
 
 function mockFetch() {
   return vi.fn(async (url: string, init?: RequestInit) => {
@@ -27,7 +44,10 @@ function mockFetch() {
     if (url.startsWith('/api/entries')) {
       return new Response(JSON.stringify({ date: '2026-08-02', entries: [], totals: { sales: 0, collections: 0 } }), { status: 200 });
     }
-    if (url.startsWith('/api/customers')) return new Response(JSON.stringify(customers), { status: 200 });
+    if (url.startsWith('/api/customers')) {
+      if (url.includes('SERVER_ERROR')) return new Response(JSON.stringify({ error: 'boom' }), { status: 500 });
+      return new Response(JSON.stringify(customersFor(url)), { status: 200 });
+    }
     if (url.startsWith('/api/products')) return new Response(JSON.stringify(products), { status: 200 });
     return new Response('{}', { status: 200 });
   });
@@ -45,54 +65,136 @@ function renderSheet() {
 describe('DailySheet', () => {
   it('computes the amount from bags and rate as you type', async () => {
     renderSheet();
-    await userEvent.type(screen.getByLabelText('bags'), '40');
-    await userEvent.type(screen.getByLabelText('rate'), '1420');
+    await userEvent.type(screen.getByTestId('bags'), '40');
+    await userEvent.type(screen.getByTestId('rate'), '1420');
     expect(await screen.findByTestId('amount')).toHaveTextContent('₹56,800.00');
   });
 
   it('finds a customer by typing part of the name and shows their due', async () => {
     renderSheet();
-    await userEvent.type(screen.getByLabelText('customer'), 'కిర');
+    await userEvent.type(screen.getByTestId('customer'), 'కిర');
     expect(await screen.findByText(/కిరణ్/)).toBeInTheDocument();
     expect(screen.getByText(/8,150/)).toBeInTheDocument();
   });
 
   it('saves the row and clears it for the next one', async () => {
     renderSheet();
-    await userEvent.type(screen.getByLabelText('customer'), 'కిర');
+    await userEvent.type(screen.getByTestId('customer'), 'కిర');
     await userEvent.click(await screen.findByText(/కిరణ్/));
-    await userEvent.type(screen.getByLabelText('bags'), '40');
-    await userEvent.type(screen.getByLabelText('rate'), '1420');
+    await userEvent.type(screen.getByTestId('bags'), '40');
+    await userEvent.type(screen.getByTestId('rate'), '1420');
     await userEvent.click(screen.getByRole('button', { name: /సేవ్ & కొత్తది|Save & New/ }));
 
     await waitFor(() => expect(posted).toHaveLength(1));
     expect(posted[0]).toMatchObject({ customerId: 1, bags: 40, rate: 1420, type: 'SALE' });
-    expect(screen.getByLabelText('bags')).toHaveValue(null);
+    expect(screen.getByTestId('bags')).toHaveValue(null);
   });
 
   it('offers to create the customer when nothing matches', async () => {
     renderSheet();
-    await userEvent.type(screen.getByLabelText('customer'), 'పూర్తిగా కొత్త');
+    await userEvent.type(screen.getByTestId('customer'), 'పూర్తిగా కొత్త');
     expect(await screen.findByText(/కొత్త కస్టమర్|Create new customer/)).toBeInTheDocument();
+  });
+
+  it('selects the existing customer when disambiguated by mobile number, instead of offering to create a phantom one', async () => {
+    // The server searches nameTe/nameEn/mobile/village. The client must trust that --
+    // filtering the results again to name-only on the client would discard this
+    // mobile-number match and wrongly offer "+ create new customer" instead.
+    renderSheet();
+    await userEvent.type(screen.getByTestId('customer'), '9876543210');
+    expect(await screen.findByText(/కిరణ్/)).toBeInTheDocument();
+    expect(screen.queryByText(/కొత్త కస్టమర్|Create new customer/)).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByText(/కిరణ్/));
+    await userEvent.type(screen.getByTestId('bags'), '40');
+    await userEvent.type(screen.getByTestId('rate'), '1420');
+    await userEvent.click(screen.getByRole('button', { name: /సేవ్ & కొత్తది|Save & New/ }));
+
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).toMatchObject({ customerId: 1 });
+    expect(posted[0].newCustomer).toBeUndefined();
+  });
+
+  it('does not offer to create a customer when the search itself fails, and tells the user it failed', async () => {
+    renderSheet();
+    await userEvent.type(screen.getByTestId('customer'), 'SERVER_ERROR');
+    expect(await screen.findByText(te.entry.searchFailed)).toBeInTheDocument();
+    expect(screen.queryByText(/కొత్త కస్టమర్|Create new customer/)).not.toBeInTheDocument();
+
+    // Enter must not fall through to "create" on a failed search either.
+    await userEvent.keyboard('{Enter}');
+    expect(screen.queryByText(/^\+ SERVER_ERROR/)).not.toBeInTheDocument();
+  });
+
+  it('re-prefills the rate when a different feed is picked', async () => {
+    renderSheet();
+    await screen.findByRole('option', { name: 'Godrej Starter 2mm' }); // wait for products to load
+    await userEvent.selectOptions(screen.getByTestId('feed'), '7');
+    expect(screen.getByTestId('rate')).toHaveValue(1420);
+
+    await userEvent.selectOptions(screen.getByTestId('feed'), '8');
+    expect(screen.getByTestId('rate')).toHaveValue(1500);
+  });
+
+  it('does not overwrite a rate the shopkeeper typed by hand when the feed changes', async () => {
+    renderSheet();
+    await screen.findByRole('option', { name: 'Godrej Starter 2mm' }); // wait for products to load
+    await userEvent.selectOptions(screen.getByTestId('feed'), '7');
+    expect(screen.getByTestId('rate')).toHaveValue(1420);
+
+    await userEvent.clear(screen.getByTestId('rate'));
+    await userEvent.type(screen.getByTestId('rate'), '1600');
+
+    await userEvent.selectOptions(screen.getByTestId('feed'), '8');
+    expect(screen.getByTestId('rate')).toHaveValue(1600);
+  });
+
+  it('gives every field a translated accessible name instead of an English literal', async () => {
+    renderSheet();
+    expect(screen.getByLabelText(te.entry.customer)).toBeInTheDocument();
+    expect(screen.getByLabelText(te.ledger.bags)).toBeInTheDocument();
+    expect(screen.getByLabelText(te.ledger.rate)).toBeInTheDocument();
+    expect(screen.getByLabelText(te.entry.type)).toBeInTheDocument();
+    expect(screen.getByLabelText(te.entry.feed)).toBeInTheDocument();
+    expect(screen.getByLabelText(te.ledger.remarks)).toBeInTheDocument();
+
+    await userEvent.selectOptions(screen.getByTestId('type'), 'PAYMENT');
+    expect(screen.getByLabelText(te.ledger.amount)).toBeInTheDocument();
+    expect(screen.getByLabelText(te.entry.paymentMode)).toBeInTheDocument();
   });
 });
 
 describe('DailySheet keyboard flow', () => {
   it('Enter in bags moves focus to rate instead of submitting', async () => {
     renderSheet();
-    const bags = screen.getByLabelText('bags');
+    const bags = screen.getByTestId('bags');
     await userEvent.type(bags, '40');
     await userEvent.keyboard('{Enter}');
-    expect(screen.getByLabelText('rate')).toHaveFocus();
+    expect(screen.getByTestId('rate')).toHaveFocus();
     expect(posted).toHaveLength(0);
   });
 
   it('Ctrl+Enter saves and starts a new row from anywhere in the form', async () => {
     renderSheet();
-    await userEvent.type(screen.getByLabelText('customer'), 'కిర');
+    await userEvent.type(screen.getByTestId('customer'), 'కిర');
     await userEvent.click(await screen.findByText(/కిరణ్/));
-    await userEvent.type(screen.getByLabelText('bags'), '40');
-    await userEvent.type(screen.getByLabelText('rate'), '1420');
+    await userEvent.type(screen.getByTestId('bags'), '40');
+    await userEvent.type(screen.getByTestId('rate'), '1420');
+    await userEvent.keyboard('{Control>}{Enter}{/Control}');
+
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).toMatchObject({ customerId: 1, bags: 40, rate: 1420, type: 'SALE' });
+  });
+
+  it('Ctrl+Enter saves even with focus still in the customer field', async () => {
+    renderSheet();
+    const customerField = screen.getByTestId('customer');
+    await userEvent.type(customerField, 'కిర');
+    await userEvent.click(await screen.findByText(/కిరణ్/));
+    await userEvent.type(screen.getByTestId('bags'), '40');
+    await userEvent.type(screen.getByTestId('rate'), '1420');
+    customerField.focus();
+
     await userEvent.keyboard('{Control>}{Enter}{/Control}');
 
     await waitFor(() => expect(posted).toHaveLength(1));
@@ -101,39 +203,101 @@ describe('DailySheet keyboard flow', () => {
 
   it('Escape clears the customer and the typed figures', async () => {
     renderSheet();
-    await userEvent.type(screen.getByLabelText('customer'), 'కిర');
+    await userEvent.type(screen.getByTestId('customer'), 'కిర');
     await userEvent.click(await screen.findByText(/కిరణ్/));
-    await userEvent.type(screen.getByLabelText('bags'), '40');
+    await userEvent.type(screen.getByTestId('bags'), '40');
     await userEvent.keyboard('{Escape}');
 
-    expect(screen.getByLabelText('bags')).toHaveValue(null);
-    expect(screen.getByLabelText('customer')).toHaveValue('');
+    expect(screen.getByTestId('bags')).toHaveValue(null);
+    expect(screen.getByTestId('customer')).toHaveValue('');
+  });
+
+  it('Escape clears a half-typed customer name and closes the dropdown', async () => {
+    renderSheet();
+    await userEvent.type(screen.getByTestId('customer'), 'కిర');
+    await screen.findByText(/కిరణ్/);
+    await userEvent.keyboard('{Escape}');
+
+    expect(screen.getByTestId('customer')).toHaveValue('');
+    expect(screen.queryByText(/కిరణ్/)).not.toBeInTheDocument();
   });
 
   it('Enter inside the customer dropdown picks the highlighted match and does not also fire the field-advance handler', async () => {
     renderSheet();
-    await userEvent.type(screen.getByLabelText('customer'), 'కిర');
+    await userEvent.type(screen.getByTestId('customer'), 'కిర');
     await screen.findByText(/కిరణ్/);
     await userEvent.keyboard('{Enter}');
 
     // Picked via keyboard: the field now shows the selected name, not raw search text,
     // and the dropdown's own Enter never bubbled up as a second "advance" action.
-    expect(screen.getByLabelText('customer')).toHaveValue('కిరణ్');
+    expect(screen.getByTestId('customer')).toHaveValue('కిరణ్');
+  });
+
+  it('guards against a double save when Ctrl+Enter fires again before the first request resolves', async () => {
+    let resolvePost!: (v: Response) => void;
+    const postPromise = new Promise<Response>((res) => { resolvePost = res; });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url.startsWith('/api/entries') && init?.method === 'POST') {
+          posted.push(JSON.parse(String(init.body)));
+          return postPromise;
+        }
+        if (url.startsWith('/api/entries')) {
+          return new Response(JSON.stringify({ date: '2026-08-02', entries: [], totals: { sales: 0, collections: 0 } }), { status: 200 });
+        }
+        if (url.startsWith('/api/customers')) return new Response(JSON.stringify(customersFor(url)), { status: 200 });
+        if (url.startsWith('/api/products')) return new Response(JSON.stringify(products), { status: 200 });
+        return new Response('{}', { status: 200 });
+      }),
+    );
+
+    renderSheet();
+    await userEvent.type(screen.getByTestId('customer'), 'కిర');
+    await userEvent.click(await screen.findByText(/కిరణ్/));
+    await userEvent.type(screen.getByTestId('bags'), '40');
+    await userEvent.type(screen.getByTestId('rate'), '1420');
+
+    await userEvent.keyboard('{Control>}{Enter}{/Control}');
+    expect(screen.getByRole('button', { name: /సేవ్ & కొత్తది|Save & New/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^సేవ్$|^Save$/ })).toBeDisabled();
+
+    // Second press while the first request is still in flight: must not fire a second POST.
+    await userEvent.keyboard('{Control>}{Enter}{/Control}');
+    expect(posted).toHaveLength(1);
+
+    resolvePost(new Response(JSON.stringify({ entry: { id: 99 }, customer: { id: 1, currentBalance: 1 } }), { status: 201 }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /సేవ్ & కొత్తది|Save & New/ })).not.toBeDisabled());
+    expect(posted).toHaveLength(1);
+  });
+
+  it('rejects a double-click save on the plain Save button', async () => {
+    renderSheet();
+    await userEvent.type(screen.getByTestId('customer'), 'కిర');
+    await userEvent.click(await screen.findByText(/కిరణ్/));
+    await userEvent.type(screen.getByTestId('bags'), '40');
+    await userEvent.type(screen.getByTestId('rate'), '1420');
+
+    const saveBtn = screen.getByRole('button', { name: /^సేవ్$|^Save$/ });
+    fireEvent.click(saveBtn);
+    fireEvent.click(saveBtn);
+
+    await waitFor(() => expect(posted).toHaveLength(1));
   });
 });
 
 describe('DailySheet payment entries', () => {
   it('records a payment without demanding bags or rate, and captures the payment mode', async () => {
     renderSheet();
-    await userEvent.type(screen.getByLabelText('customer'), 'కిర');
+    await userEvent.type(screen.getByTestId('customer'), 'కిర');
     await userEvent.click(await screen.findByText(/కిరణ్/));
-    await userEvent.selectOptions(screen.getByLabelText('type'), 'PAYMENT');
+    await userEvent.selectOptions(screen.getByTestId('type'), 'PAYMENT');
 
-    expect(screen.queryByLabelText('bags')).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('rate')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('bags')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('rate')).not.toBeInTheDocument();
 
-    await userEvent.type(screen.getByLabelText('amount'), '500');
-    await userEvent.selectOptions(screen.getByLabelText('payment mode'), 'UPI');
+    await userEvent.type(screen.getByTestId('amount-input'), '500');
+    await userEvent.selectOptions(screen.getByTestId('payment-mode'), 'UPI');
     await userEvent.click(screen.getByRole('button', { name: /సేవ్ & కొత్తది|Save & New/ }));
 
     await waitFor(() => expect(posted).toHaveLength(1));
@@ -162,17 +326,17 @@ describe('DailySheet duplicate confirmation', () => {
       if (url.startsWith('/api/entries')) {
         return new Response(JSON.stringify({ date: '2026-08-02', entries: [], totals: { sales: 0, collections: 0 } }), { status: 200 });
       }
-      if (url.startsWith('/api/customers')) return new Response(JSON.stringify(customers), { status: 200 });
+      if (url.startsWith('/api/customers')) return new Response(JSON.stringify(customersFor(url)), { status: 200 });
       if (url.startsWith('/api/products')) return new Response(JSON.stringify(products), { status: 200 });
       return new Response('{}', { status: 200 });
     });
   }
 
   async function fillAndSave() {
-    await userEvent.type(screen.getByLabelText('customer'), 'కిర');
+    await userEvent.type(screen.getByTestId('customer'), 'కిర');
     await userEvent.click(await screen.findByText(/కిరణ్/));
-    await userEvent.type(screen.getByLabelText('bags'), '40');
-    await userEvent.type(screen.getByLabelText('rate'), '1420');
+    await userEvent.type(screen.getByTestId('bags'), '40');
+    await userEvent.type(screen.getByTestId('rate'), '1420');
     await userEvent.click(screen.getByRole('button', { name: /సేవ్ & కొత్తది|Save & New/ }));
   }
 
@@ -186,14 +350,14 @@ describe('DailySheet duplicate confirmation', () => {
     expect(await screen.findByText(te.entry.duplicate)).toBeInTheDocument();
     expect(confirmSpy).not.toHaveBeenCalled();
     // The row must still be there, unsaved and unlost, while the shopkeeper decides.
-    expect(screen.getByLabelText('bags')).toHaveValue(40);
-    expect(screen.getByLabelText('rate')).toHaveValue(1420);
+    expect(screen.getByTestId('bags')).toHaveValue(40);
+    expect(screen.getByTestId('rate')).toHaveValue(1420);
 
     await userEvent.click(screen.getByRole('button', { name: te.entry.confirm }));
 
     await waitFor(() => expect(posted).toHaveLength(2));
     expect(posted[1]).toMatchObject({ customerId: 1, bags: 40, rate: 1420, confirmDuplicate: true });
-    expect(screen.getByLabelText('bags')).toHaveValue(null); // cleared only once the confirmed save actually succeeds
+    expect(screen.getByTestId('bags')).toHaveValue(null); // cleared only once the confirmed save actually succeeds
   });
 
   it('cancelling the duplicate warning leaves the row editable and sends nothing more', async () => {
@@ -206,7 +370,24 @@ describe('DailySheet duplicate confirmation', () => {
     await userEvent.click(screen.getByRole('button', { name: te.entry.cancel }));
 
     expect(posted).toHaveLength(1);
-    expect(screen.getByLabelText('bags')).toHaveValue(40);
+    expect(screen.getByTestId('bags')).toHaveValue(40);
     expect(screen.queryByText(te.entry.duplicate)).not.toBeInTheDocument();
+  });
+
+  it('Ctrl+Enter while the duplicate bar is showing resolves the pending confirmation instead of re-sending without confirmDuplicate', async () => {
+    vi.stubGlobal('fetch', mockFetchWithDuplicateOnce());
+    renderSheet();
+
+    await fillAndSave();
+    expect(await screen.findByText(te.entry.duplicate)).toBeInTheDocument();
+
+    // The Save & New button that had focus is gone now that the duplicate bar replaced
+    // it; move focus back inside the form before dispatching the key so it still
+    // reaches the form's onKeyDown handler.
+    await userEvent.click(screen.getByTestId('bags'));
+    await userEvent.keyboard('{Control>}{Enter}{/Control}');
+
+    await waitFor(() => expect(posted).toHaveLength(2));
+    expect(posted[1]).toMatchObject({ customerId: 1, bags: 40, rate: 1420, confirmDuplicate: true });
   });
 });

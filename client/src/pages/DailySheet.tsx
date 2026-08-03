@@ -43,12 +43,23 @@ export function DailySheet() {
   });
   const [products, setProducts] = useState<Product[]>([]);
   const [customer, setCustomer] = useState<PickedCustomer | null>(null);
+  const [customerQuery, setCustomerQuery] = useState('');
   const [newName, setNewName] = useState<string | null>(null);
   const [productId, setProductId] = useState<number | ''>('');
   const [type, setType] = useState<'SALE' | 'PAYMENT'>('SALE');
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('CASH');
   const [form, setForm] = useState(EMPTY);
+  // Tracks whether the shopkeeper edited the rate by hand since the last product pick
+  // or reset. While false, picking a (possibly different) feed re-prefills the rate;
+  // once true, a feed change never silently overwrites what they typed.
+  const [rateTouched, setRateTouched] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Synchronous re-entrancy guard for save(): a ref, not state, because two saves can
+  // be triggered in the same tick (a held Ctrl+Enter, a double-click) before React has
+  // re-rendered the disabled buttons -- state alone would still let the second call
+  // through and double-post the sale.
+  const savingRef = useRef(false);
+  const [saving, setSaving] = useState(false);
   // Set only on a 409 DUPLICATE response. The row's typed data is deliberately left
   // untouched while this is truthy -- confirming re-sends the SAME entry, cancelling
   // loses nothing. A native window.confirm() was the brief's original approach, but it
@@ -93,20 +104,29 @@ export function DailySheet() {
   function pickProduct(id: number | '') {
     setProductId(id);
     const p = products.find((x) => x.id === id);
-    if (p && !form.rate) setForm((f) => ({ ...f, rate: String(p.lastRate / 100) }));
+    // Re-prefill from whichever feed is now selected -- picking feed A, auto-filling
+    // its rate, then correcting to feed B must not leave A's rate sitting there to be
+    // posted onto B's sale. A rate the shopkeeper typed by hand is a different case:
+    // once touched, it is never silently overwritten by a later feed change.
+    if (p && !rateTouched) setForm((f) => ({ ...f, rate: String(p.lastRate / 100) }));
   }
 
   function resetRow() {
     setForm(EMPTY);
     setCustomer(null);
+    setCustomerQuery('');
     setNewName(null);
     setProductId('');
     setPaymentMode('CASH');
+    setRateTouched(false);
   }
 
   /** Money on the wire is RUPEES -- everything below posts the raw typed strings/numbers
    *  as rupees, exactly what the server's zod schema (and toPaise inside it) expects. */
   async function save(andNew: boolean, confirmDuplicate = false) {
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
     setError(null);
     const customerRef_ = customer ? { customerId: customer.id } : { newCustomer: { nameTe: newName, nameEn: newName } };
     const body: Record<string, unknown> =
@@ -145,6 +165,9 @@ export function DailySheet() {
         return;
       }
       setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
   }
 
@@ -162,7 +185,14 @@ export function DailySheet() {
   function onKeyDown(e: React.KeyboardEvent<HTMLFormElement>) {
     if (e.key === 'Enter' && e.ctrlKey) {
       e.preventDefault();
-      void save(true);
+      // A duplicate warning is already showing: re-running a plain save() here would
+      // resend the same body without confirmDuplicate and draw a second, guaranteed 409.
+      // The keyboard path must resolve the pending confirmation instead.
+      if (pendingDuplicate) {
+        confirmDuplicateSave();
+      } else {
+        void save(true);
+      }
       return;
     }
     if (
@@ -228,6 +258,8 @@ export function DailySheet() {
             <CustomerPicker
               inputRef={customerRef}
               value={customer}
+              query={customerQuery}
+              onQueryChange={setCustomerQuery}
               onPick={(c) => { setCustomer(c); setNewName(null); if (c) typeRef.current?.focus(); }}
               onCreate={(name) => { setNewName(name); setCustomer(null); typeRef.current?.focus(); }}
             />
@@ -236,7 +268,8 @@ export function DailySheet() {
 
           <select
             ref={typeRef}
-            aria-label="type"
+            data-testid="type"
+            aria-label={t('entry.type')}
             value={type}
             onChange={(e) => setType(e.target.value as 'SALE' | 'PAYMENT')}
             className="h-11 rounded-md border border-paper-edge bg-paper px-2"
@@ -248,7 +281,8 @@ export function DailySheet() {
           {type === 'SALE' ? (
             <>
               <select
-                aria-label="feed"
+                data-testid="feed"
+                aria-label={t('entry.feed')}
                 value={productId}
                 onChange={(e) => pickProduct(e.target.value ? Number(e.target.value) : '')}
                 className="h-11 rounded-md border border-paper-edge bg-paper px-2"
@@ -260,22 +294,27 @@ export function DailySheet() {
               </select>
 
               <Input
-                aria-label="bags" type="number" inputMode="numeric" placeholder={t('ledger.bags')}
+                data-testid="bags"
+                aria-label={t('ledger.bags')} type="number" inputMode="numeric" placeholder={t('ledger.bags')}
                 value={form.bags} onChange={(e) => setForm({ ...form, bags: e.target.value })}
               />
               <Input
-                aria-label="rate" type="number" inputMode="decimal" placeholder={t('ledger.rate')}
-                value={form.rate} onChange={(e) => setForm({ ...form, rate: e.target.value })}
+                data-testid="rate"
+                aria-label={t('ledger.rate')} type="number" inputMode="decimal" placeholder={t('ledger.rate')}
+                value={form.rate}
+                onChange={(e) => { setForm({ ...form, rate: e.target.value }); setRateTouched(true); }}
               />
             </>
           ) : (
             <>
               <Input
-                aria-label="amount" type="number" inputMode="decimal" placeholder={t('ledger.amount')}
+                data-testid="amount-input"
+                aria-label={t('ledger.amount')} type="number" inputMode="decimal" placeholder={t('ledger.amount')}
                 value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })}
               />
               <select
-                aria-label="payment mode"
+                data-testid="payment-mode"
+                aria-label={t('entry.paymentMode')}
                 value={paymentMode}
                 onChange={(e) => setPaymentMode(e.target.value as PaymentMode)}
                 className="h-11 rounded-md border border-paper-edge bg-paper px-2"
@@ -294,7 +333,8 @@ export function DailySheet() {
             {formatINR(computedAmount)}
           </span>
           <Input
-            aria-label="remarks" placeholder={t('ledger.remarks')} className="max-w-xs"
+            data-testid="remarks"
+            aria-label={t('ledger.remarks')} placeholder={t('ledger.remarks')} className="max-w-xs"
             value={form.remarks} onChange={(e) => setForm({ ...form, remarks: e.target.value })}
           />
 
@@ -310,8 +350,10 @@ export function DailySheet() {
             </div>
           ) : (
             <>
-              <Button type="submit" size="lg" className="ml-auto">{t('entry.saveNew')}</Button>
-              <Button type="button" variant="outline" size="lg" onClick={() => void save(false)}>
+              <Button type="submit" size="lg" className="ml-auto" disabled={saving}>
+                {t('entry.saveNew')}
+              </Button>
+              <Button type="button" variant="outline" size="lg" onClick={() => void save(false)} disabled={saving}>
                 {t('entry.save')}
               </Button>
             </>
