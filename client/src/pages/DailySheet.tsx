@@ -302,7 +302,13 @@ export function DailySheet() {
                 data-testid="rate"
                 aria-label={t('ledger.rate')} type="number" inputMode="decimal" placeholder={t('ledger.rate')}
                 value={form.rate}
-                onChange={(e) => { setForm({ ...form, rate: e.target.value }); setRateTouched(true); }}
+                onChange={(e) => {
+                  setForm({ ...form, rate: e.target.value });
+                  // A hand-typed rate is never overwritten by a feed change — but an
+                  // emptied field is not a rate the shopkeeper chose, so clearing it
+                  // hands prefill back to the next feed they pick.
+                  setRateTouched(e.target.value.trim() !== '');
+                }}
               />
             </>
           ) : (

@@ -149,6 +149,20 @@ describe('DailySheet', () => {
     expect(screen.getByTestId('rate')).toHaveValue(1600);
   });
 
+  it('resumes prefilling after the rate is cleared, since a blank field is not a chosen rate', async () => {
+    renderSheet();
+    await screen.findByRole('option', { name: 'Godrej Starter 2mm' }); // wait for products to load
+    await userEvent.selectOptions(screen.getByTestId('feed'), '7');
+    expect(screen.getByTestId('rate')).toHaveValue(1420);
+
+    // Clearing the rate to retype it must not permanently disable prefill:
+    // the shopkeeper gets distracted, picks a different feed, and should still
+    // see that feed's rate rather than an empty field.
+    await userEvent.clear(screen.getByTestId('rate'));
+    await userEvent.selectOptions(screen.getByTestId('feed'), '8');
+    expect(screen.getByTestId('rate')).toHaveValue(1500);
+  });
+
   it('gives every field a translated accessible name instead of an English literal', async () => {
     renderSheet();
     expect(screen.getByLabelText(te.entry.customer)).toBeInTheDocument();
