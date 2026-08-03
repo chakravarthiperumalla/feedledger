@@ -1,6 +1,7 @@
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { useT, type Lang } from './i18n';
+import { DailySheet } from './pages/DailySheet';
 import { IndexLadder } from './pages/IndexLadder';
 import { LedgerPage } from './pages/LedgerPage';
 
@@ -24,9 +25,9 @@ export default function App() {
   return (
     <div className="min-h-screen">
       <header className="no-print bg-brand text-white">
-        <div className="mx-auto flex max-w-6xl items-center gap-6 px-4 py-3">
-          <span className="text-lg font-bold tracking-wide">{t('app.name')}</span>
-          <nav className="flex gap-4 text-sm">
+        <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3">
+          <span className="shrink-0 text-lg font-bold tracking-wide">{t('app.name')}</span>
+          <nav className="flex min-w-0 flex-1 gap-4 overflow-x-auto whitespace-nowrap text-sm">
             {NAV.map((n) => (
               <NavLink
                 key={n.to}
@@ -39,12 +40,19 @@ export default function App() {
               </NavLink>
             ))}
           </nav>
-          <div className="ml-auto flex items-center gap-3 text-sm">
-            <button onClick={() => setLang(lang === 'te' ? 'en' : ('te' as Lang))}>
+          <div className="flex shrink-0 items-center gap-3 text-sm">
+            <button
+              onClick={() => setLang(lang === 'te' ? 'en' : ('te' as Lang))}
+              aria-label={t('header.langToggle')}
+            >
+              {/* The two-letter tag (EN / తె) is a locale identifier, not prose —
+                  it is deliberately left untranslated. The aria-label above carries
+                  the actual accessible name so screen readers announce what the
+                  button does, not the raw tag. */}
               {lang === 'te' ? 'EN' : 'తె'}
             </button>
-            <button onClick={() => setDark((d) => !d)} aria-label="theme">
-              {dark ? '☀' : '☾'}
+            <button onClick={() => setDark((d) => !d)} aria-label={t('header.themeToggle')}>
+              <span aria-hidden="true">{dark ? '☀' : '☾'}</span>
             </button>
           </div>
         </div>
@@ -53,6 +61,7 @@ export default function App() {
       <main className="mx-auto max-w-6xl px-4 py-6">
         <Routes>
           <Route path="/" element={<Navigate to="/daily" replace />} />
+          <Route path="/daily" element={<DailySheet />} />
           <Route path="/index" element={<IndexLadder />} />
           <Route path="/ledger/:id" element={<LedgerPage />} />
         </Routes>

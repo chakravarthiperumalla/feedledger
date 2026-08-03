@@ -1,5 +1,9 @@
 {
   "app": { "name": "Feed Ledger" },
+  "header": {
+    "langToggle": "Switch between Telugu and English",
+    "themeToggle": "Switch between light and dark theme"
+  },
   "nav": {
     "daily": "Daily Sheet",
     "index": "Index",
@@ -46,7 +50,14 @@
     "duplicate": "The same amount was already entered for this customer today. Continue?",
     "confirm": "Yes, save it",
     "cancel": "Cancel",
-    "void": "Void"
+    "void": "Void",
+    "paymentMode": "Payment mode",
+    "paymentModes": {
+      "CASH": "Cash",
+      "UPI": "UPI",
+      "BANK": "Bank",
+      "CHEQUE": "Cheque"
+    }
   },
   "dashboard": {
     "todaySales": "Today's sales",
