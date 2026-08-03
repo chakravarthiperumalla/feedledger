@@ -2,6 +2,7 @@ import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { useT, type Lang } from './i18n';
 import { IndexLadder } from './pages/IndexLadder';
+import { LedgerPage } from './pages/LedgerPage';
 
 const NAV = [
   { to: '/daily', key: 'nav.daily' },
@@ -53,6 +54,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<Navigate to="/daily" replace />} />
           <Route path="/index" element={<IndexLadder />} />
+          <Route path="/ledger/:id" element={<LedgerPage />} />
         </Routes>
       </main>
     </div>

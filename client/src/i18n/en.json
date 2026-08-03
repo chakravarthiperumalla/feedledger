@@ -27,7 +27,15 @@
     "page": "Page",
     "opening": "Opening balance",
     "closing": "Closing balance",
-    "noEntries": "No entries yet"
+    "noEntries": "No entries yet",
+    "notFound": "This customer could not be found.",
+    "voided": "Voided",
+    "types": {
+      "SALE": "Sale",
+      "PAYMENT": "Payment",
+      "OPENING": "Opening balance",
+      "ADJUSTMENT": "Adjustment"
+    }
   },
   "entry": {
     "customer": "Customer",
@@ -58,6 +66,7 @@
     "village": "Village",
     "mobile": "Mobile",
     "loading": "Loading…",
-    "serverDown": "FeedLedger service stopped — restart it."
+    "serverDown": "FeedLedger service stopped — restart it.",
+    "loadError": "Could not load this page. Please try again."
   }
 }
