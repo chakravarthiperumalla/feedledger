@@ -84,6 +84,7 @@ describe('book primitives', () => {
         columns={[{ key: 'name', header: 'Name', render: (r: { id: number; name: string }) => r.name }]}
         rows={[{ id: 1, name: 'కిరణ్' }]}
         empty="No rows"
+        voidedLabel="Voided"
       />,
     );
     const table = screen.getByRole('table');
@@ -105,12 +106,15 @@ describe('book primitives', () => {
     // The strikethrough class is a visual cue only.
     const row = screen.getByText('కిరణ్').closest('tr')!;
     expect(row.className).toMatch(/line-through/);
-    // A screen reader also gets an explicit, non-visual label.
-    expect(screen.getByText('Voided')).toBeInTheDocument();
+    // A screen reader also gets an explicit label, and it must stay non-visual —
+    // a second visible "Voided" beside the name would be a different bug.
+    const label = screen.getByText('Voided');
+    expect(label).toBeInTheDocument();
+    expect(label.className).toMatch(/sr-only/);
   });
 
   it('renders an empty state message when there are no rows', () => {
-    render(<LedgerTable columns={[]} rows={[]} empty="No entries yet" />);
+    render(<LedgerTable columns={[]} rows={[]} empty="No entries yet" voidedLabel="Voided" />);
     expect(screen.getByText('No entries yet')).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
