@@ -49,4 +49,13 @@ describe('App header', () => {
     const glyph = themeButton.querySelector('[aria-hidden="true"]');
     expect(glyph).not.toBeNull();
   });
+
+  // The customer form (`/customers/new`) is routed in App.tsx but was reachable by
+  // nothing -- the only way to enter an opening balance for a customer moving off the
+  // paper book. A real link from the main navigation gives it a door.
+  it('links to the new-customer form from the main navigation', () => {
+    renderApp();
+    const link = screen.getByRole('link', { name: te.nav.addCustomer });
+    expect(link).toHaveAttribute('href', '/customers/new');
+  });
 });

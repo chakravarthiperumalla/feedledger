@@ -9,6 +9,7 @@
     "index": "సూచిక",
     "dashboard": "డాష్‌బోర్డ్",
     "customers": "కస్టమర్లు",
+    "addCustomer": "కొత్త కస్టమర్",
     "payments": "చెల్లింపులు",
     "products": "దాణా",
     "settings": "సెట్టింగ్‌లు"
@@ -81,6 +82,7 @@
     "confirm": "అవును, సేవ్ చేయి",
     "cancel": "వద్దు",
     "void": "రద్దు చేయి",
+    "voidConfirm": "ఈ నమోదును రద్దు చేయాలా?",
     "searchFailed": "వెతకడం విఫలమైంది. మళ్లీ ప్రయత్నించండి.",
     "paymentMode": "చెల్లింపు విధానం",
     "paymentModes": {

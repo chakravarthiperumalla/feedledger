@@ -14,6 +14,10 @@ const NAV = [
   { to: '/daily', key: 'nav.daily' },
   { to: '/index', key: 'nav.index' },
   { to: '/dashboard', key: 'nav.dashboard' },
+  // The only door into `/customers/new` (routed below, but otherwise linked from
+  // nowhere): without it an opening balance can never be entered, the whole point
+  // of the shop's migration off the paper book.
+  { to: '/customers/new', key: 'nav.addCustomer' },
   { to: '/products', key: 'nav.products' },
   { to: '/settings', key: 'nav.settings' },
 ];

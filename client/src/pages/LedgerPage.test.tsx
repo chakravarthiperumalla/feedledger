@@ -77,6 +77,12 @@ describe('LedgerPage', () => {
     expect(screen.getByText('గమనికలు')).toBeInTheDocument(); // "Remarks" column header
   });
 
+  it('links to the edit-customer form from the ledger page -- the natural place to fix or fill in their details', async () => {
+    renderAt('/ledger/1');
+    const link = await screen.findByRole('link', { name: 'సవరించు' });
+    expect(link).toHaveAttribute('href', '/customers/1/edit');
+  });
+
   it('labels a negative (credit / advance) balance instead of showing a bare minus sign', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
       ...payload,

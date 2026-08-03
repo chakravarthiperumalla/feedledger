@@ -9,6 +9,7 @@
     "index": "Index",
     "dashboard": "Dashboard",
     "customers": "Customers",
+    "addCustomer": "Add Customer",
     "payments": "Payments",
     "products": "Feeds",
     "settings": "Settings"
@@ -81,6 +82,7 @@
     "confirm": "Yes, save it",
     "cancel": "Cancel",
     "void": "Void",
+    "voidConfirm": "Void this entry?",
     "searchFailed": "Search failed. Please try again.",
     "paymentMode": "Payment mode",
     "paymentModes": {

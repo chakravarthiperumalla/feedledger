@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { api, ApiError, ServerDownError } from '@/lib/api';
 import { formatDate, formatINR, formatTons } from '@/lib/format';
 import { useT } from '@/i18n';
@@ -114,9 +114,17 @@ export function LedgerPage() {
       subtitle={data.customer.village ?? undefined}
       pageNumber={data.customer.pageNumber}
       actions={
-        <Button variant="outline" onClick={() => window.print()}>
-          {t('common.print')}
-        </Button>
+        <>
+          {/* The natural place to fix or fill in a customer's details -- mobile, village,
+              mandal, GSTIN and the opening balance can otherwise never be entered or
+              corrected, since nothing else in the app links to the edit form. */}
+          <Button variant="outline" asChild>
+            <Link to={`/customers/${data.customer.id}/edit`}>{t('common.edit')}</Link>
+          </Button>
+          <Button variant="outline" onClick={() => window.print()}>
+            {t('common.print')}
+          </Button>
+        </>
       }
     >
       {/* Same reasoning as the closing-balance line below: keep the label and the
