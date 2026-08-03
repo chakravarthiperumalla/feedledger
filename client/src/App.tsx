@@ -7,6 +7,8 @@ import { LedgerPage } from './pages/LedgerPage';
 import { CustomerForm } from './pages/CustomerForm';
 import { Products } from './pages/Products';
 import { Settings } from './pages/Settings';
+import { Dashboard } from './pages/Dashboard';
+import { GlobalSearch } from './components/GlobalSearch';
 
 const NAV = [
   { to: '/daily', key: 'nav.daily' },
@@ -27,6 +29,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen">
+      <GlobalSearch />
       <header className="no-print bg-brand text-white">
         <div className="mx-auto flex max-w-6xl items-center gap-3 px-4 py-3">
           <span className="shrink-0 text-lg font-bold tracking-wide">{t('app.name')}</span>
@@ -69,6 +72,7 @@ export default function App() {
           <Route path="/ledger/:id" element={<LedgerPage />} />
           <Route path="/customers/new" element={<CustomerForm />} />
           <Route path="/customers/:id/edit" element={<CustomerForm />} />
+          <Route path="/dashboard" element={<Dashboard />} />
           <Route path="/products" element={<Products />} />
           <Route path="/settings" element={<Settings />} />
         </Routes>

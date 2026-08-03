@@ -97,8 +97,18 @@
     "customers": "Customers",
     "recent": "Recent entries",
     "top": "Highest balances",
+    "noTop": "No customers yet.",
     "monthlySales": "Monthly sales",
-    "monthlyCollections": "Monthly collections"
+    "monthlyCollections": "Monthly collections",
+    "months": {
+      "01": "Jan", "02": "Feb", "03": "Mar", "04": "Apr",
+      "05": "May", "06": "Jun", "07": "Jul", "08": "Aug",
+      "09": "Sep", "10": "Oct", "11": "Nov", "12": "Dec"
+    }
+  },
+  "search": {
+    "title": "Search customers and entries",
+    "noResults": "No matches found."
   },
   "common": {
     "search": "Search",
