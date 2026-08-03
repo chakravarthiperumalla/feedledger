@@ -117,6 +117,24 @@ describe('POST /api/entries', () => {
     expect(await prisma.ledgerEntry.count()).toBe(2);
   });
 
+  it('does not flag a duplicate against a voided entry or its reversal', async () => {
+    const customer = await aCustomer();
+    const body = { customerId: customer.id, date: '2026-08-02', type: 'SALE', amount: 5000 };
+
+    const original = await request(app).post('/api/entries').send(body);
+    expect(original.status).toBe(201);
+    const voided = await request(app).post(`/api/entries/${original.body.entry.id}/void`).send({});
+    expect(voided.status).toBe(200);
+
+    // Re-entering the same corrected amount right after voiding the mistake -- exactly
+    // the moment the shopkeeper is already fixing an error -- must not trip the
+    // duplicate guard. The original is voided and its reversal cancels it; neither is a
+    // live entry any more.
+    const retyped = await request(app).post('/api/entries').send(body);
+    expect(retyped.status).toBe(201);
+    expect(await prisma.ledgerEntry.count()).toBe(3);
+  });
+
   it('rolls back a customer already written earlier in the same transaction when a later step fails', async () => {
     // productId is checked after the customer is created inside the transaction, so this
     // exercises a genuine mid-transaction failure (a real Prisma error, not a pre-transaction

@@ -155,8 +155,14 @@ export async function saveEntry(input: EntryInput) {
     const { amount, rate, weightKg } = resolveAmount(input, product?.bagWeightKg ?? null);
 
     if (!input.confirmDuplicate) {
+      // A voided row (and the reversal that cancels it) is not a live entry any more --
+      // matching against one would trip a spurious 409 exactly when the shopkeeper is
+      // already fixing a mistake by retyping the same corrected amount the same day.
       const duplicate = await tx.ledgerEntry.findFirst({
-        where: { customerId, date: input.date, amount, type: input.type },
+        where: {
+          customerId, date: input.date, amount, type: input.type,
+          voidedAt: null, reversalOfId: null,
+        },
       });
       if (duplicate) {
         throw new AppError(
