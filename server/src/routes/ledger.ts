@@ -1,21 +1,15 @@
 import { Router } from 'express';
 import { prisma } from '../lib/prisma.js';
 import { AppError, notFound } from '../lib/errors.js';
+import { parseId } from '../lib/validate.js';
 import { computeBalance, withRunningBalance } from '../services/ledger.js';
 import { toLedgerRow } from '../services/entries.js';
 
 export const ledgerRouter = Router();
 
-/** Parse a route :id param, rejecting anything that isn't a whole number before it reaches Prisma. */
-function parseId(raw: string): number {
-  const id = Number(raw);
-  if (!Number.isInteger(id)) throw new AppError(400, 'Customer id must be a number', 'VALIDATION');
-  return id;
-}
-
 ledgerRouter.get('/customers/:id/ledger', async (req, res, next) => {
   try {
-    const id = parseId(req.params.id);
+    const id = parseId(req.params.id, 'Customer');
     const customer = await prisma.customer.findUnique({ where: { id } });
     if (!customer) throw notFound('Customer');
 

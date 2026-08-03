@@ -1,18 +1,11 @@
 import { Router } from 'express';
 import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/errors.js';
-import { parseBody } from '../lib/validate.js';
+import { parseBody, parseId } from '../lib/validate.js';
 import { entryInput, saveEntry, toLedgerRow, voidEntry } from '../services/entries.js';
 import { isCountedRow, sortEntries } from '../services/ledger.js';
 
 export const entriesRouter = Router();
-
-/** Parse a route :id param, rejecting anything that isn't a whole number before it reaches Prisma. */
-function parseId(raw: string): number {
-  const id = Number(raw);
-  if (!Number.isInteger(id)) throw new AppError(400, 'Entry id must be a number', 'VALIDATION');
-  return id;
-}
 
 /** The server's local calendar date (this shop runs on IST, not UTC), as YYYY-MM-DD. */
 export function todayLocal(): string {
@@ -79,7 +72,7 @@ entriesRouter.get('/entries', async (req, res, next) => {
 
 entriesRouter.post('/entries/:id/void', async (req, res, next) => {
   try {
-    const id = parseId(req.params.id);
+    const id = parseId(req.params.id, 'Entry');
     res.json(await voidEntry(id));
   } catch (e) {
     next(e);

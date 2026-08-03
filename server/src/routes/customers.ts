@@ -2,20 +2,13 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { AppError, notFound } from '../lib/errors.js';
-import { parseBody } from '../lib/validate.js';
+import { parseBody, parseId } from '../lib/validate.js';
 import { compareNames, englishSection, teluguSection } from '../services/indexing.js';
 import { completeNames, customerInput, createCustomer, hasUsableName, NAMELESS_MESSAGE } from '../services/customers.js';
 import { refreshBalance } from '../services/entries.js';
 import { toPaise } from '../../../shared/money.js';
 
 export const customersRouter = Router();
-
-/** Parse a route :id param, rejecting anything that isn't a whole number before it reaches Prisma. */
-function parseId(raw: string): number {
-  const id = Number(raw);
-  if (!Number.isInteger(id)) throw new AppError(400, 'Customer id must be a number', 'VALIDATION');
-  return id;
-}
 
 customersRouter.get('/customers', async (req, res, next) => {
   try {
@@ -63,7 +56,7 @@ customersRouter.post('/customers', async (req, res, next) => {
 
 customersRouter.get('/customers/:id', async (req, res, next) => {
   try {
-    const id = parseId(req.params.id);
+    const id = parseId(req.params.id, 'Customer');
     const customer = await prisma.customer.findUnique({ where: { id } });
     if (!customer) throw notFound('Customer');
     res.json(customer);
@@ -88,7 +81,7 @@ const patchInput = z.object({
 
 customersRouter.patch('/customers/:id', async (req, res, next) => {
   try {
-    const id = parseId(req.params.id);
+    const id = parseId(req.params.id, 'Customer');
     const input = parseBody(patchInput, req.body);
     const existing = await prisma.customer.findUnique({ where: { id } });
     if (!existing) throw notFound('Customer');

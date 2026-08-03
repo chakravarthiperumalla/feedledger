@@ -30,6 +30,32 @@ describe('products', () => {
     expect((await request(app).get('/api/products')).body).toHaveLength(0);
     expect((await request(app).get('/api/products?all=true')).body).toHaveLength(1);
   });
+
+  // rateBasis: PER_TON is stored in the schema but resolveAmount (services/entries.ts)
+  // always prices bags x rate -- a PER_TON product would be priced ~25-40x wrong. Until
+  // amount calculation actually honours the basis, the API must never let anything set
+  // it to anything but PER_BAG. See the comment on productInput in routes/products.ts.
+  it('ignores a client-supplied rateBasis on create and always stores PER_BAG', async () => {
+    const res = await request(app).post('/api/products').send({
+      company: 'CP', name: 'Grower', size: '3mm', bagWeightKg: 25, rateBasis: 'PER_TON',
+    });
+    expect(res.status).toBe(201);
+    expect(res.body.rateBasis).toBe('PER_BAG');
+  });
+
+  it('ignores a client-supplied rateBasis on patch and leaves it at PER_BAG', async () => {
+    const created = await request(app).post('/api/products')
+      .send({ company: 'CP', name: 'Grower', size: '3mm', bagWeightKg: 25 });
+    const res = await request(app).patch(`/api/products/${created.body.id}`).send({ rateBasis: 'PER_TON' });
+    expect(res.status).toBe(200);
+    expect(res.body.rateBasis).toBe('PER_BAG');
+  });
+
+  it('rejects a non-numeric product id', async () => {
+    const res = await request(app).patch('/api/products/1e3').send({ active: false });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('Product id must be a number');
+  });
 });
 
 describe('settings', () => {

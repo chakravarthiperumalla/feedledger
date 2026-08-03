@@ -188,6 +188,16 @@ describe('customer id validation', () => {
     expect(res.body.error).toBeTruthy();
   });
 
+  // Not from the brief: Number.isInteger(Number('1e3')) is true (it coerces to 1000),
+  // so the old per-route parseId would have silently resolved this to customer 1000
+  // instead of rejecting it. The shared parseId in lib/validate.ts requires plain
+  // decimal digits, so scientific notation in the URL is now rejected outright.
+  it('rejects scientific notation as a customer id rather than silently resolving it', async () => {
+    const res = await request(app).get('/api/customers/1e3');
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('Customer id must be a number');
+  });
+
   it('rejects a non-numeric id on PATCH', async () => {
     const res = await request(app).patch('/api/customers/abc').send({ village: 'X' });
     expect(res.status).toBe(400);
