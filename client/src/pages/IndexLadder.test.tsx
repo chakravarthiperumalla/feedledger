@@ -113,4 +113,18 @@ describe('IndexLadder', () => {
     // te/en bundles must stay structurally parallel.
     expect(en.index.empty).toBeTruthy();
   });
+
+  it('shows a server-down message instead of a blank rail when the service is unreachable', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      throw new TypeError('fetch failed');
+    }));
+    renderPage();
+    expect(await screen.findByText(te.common.serverDown)).toBeInTheDocument();
+  });
+
+  it('shows a generic load-error message instead of a blank rail on a non-network failure', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: 'boom' }), { status: 500 })));
+    renderPage();
+    expect(await screen.findByText(te.common.loadError)).toBeInTheDocument();
+  });
 });

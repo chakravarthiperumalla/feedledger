@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { api } from '@/lib/api';
+import { api, ServerDownError } from '@/lib/api';
 import { formatINR } from '@/lib/format';
 import { useT } from '@/i18n';
 import { BookPage } from '@/components/book/BookPage';
@@ -14,35 +14,59 @@ type IndexCustomer = {
 };
 type Section = { section: string; customers: IndexCustomer[] };
 
+/** The two ways this fetch can end up without sections to show. */
+type LoadError = 'down' | 'unknown';
+
 export function IndexLadder() {
   const { t, lang } = useT();
   const navigate = useNavigate();
   const [script, setScript] = useState<'te' | 'en'>(lang);
   const [sections, setSections] = useState<Section[]>([]);
   const [active, setActive] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<LoadError | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    api.get<{ sections: Section[] }>(`/api/index?script=${script}`).then((d) => {
-      if (cancelled) return;
-      setSections(d.sections);
-      // `cur` may be a letter from the *previous* script (e.g. Telugu 'క' has no
-      // counterpart at all in the English ladder, and even a letter that exists in
-      // both can be empty on one side). Keeping it via a bare `cur ?? ...` fallback
-      // would filter `shown` down to nothing and leave the page blank after a script
-      // switch. Re-validate the active letter against the freshly loaded sections
-      // every time, and only fall back to the first non-empty section when it no
-      // longer holds up.
-      setActive((cur) => {
-        const stillValid = cur != null
-          && d.sections.some((s) => s.section === cur && s.customers.length > 0);
-        return stillValid ? cur : (d.sections.find((s) => s.customers.length)?.section ?? null);
-      });
-    });
+    setLoadError(null);
+    api.get<{ sections: Section[] }>(`/api/index?script=${script}`).then(
+      (d) => {
+        if (cancelled) return;
+        setSections(d.sections);
+        // `cur` may be a letter from the *previous* script (e.g. Telugu 'క' has no
+        // counterpart at all in the English ladder, and even a letter that exists in
+        // both can be empty on one side). Keeping it via a bare `cur ?? ...` fallback
+        // would filter `shown` down to nothing and leave the page blank after a script
+        // switch. Re-validate the active letter against the freshly loaded sections
+        // every time, and only fall back to the first non-empty section when it no
+        // longer holds up.
+        setActive((cur) => {
+          const stillValid = cur != null
+            && d.sections.some((s) => s.section === cur && s.customers.length > 0);
+          return stillValid ? cur : (d.sections.find((s) => s.customers.length)?.section ?? null);
+        });
+      },
+      (err) => {
+        if (cancelled) return;
+        // Left unhandled, this would reject silently -- an empty letter rail and
+        // nothing else, no message at all. Same distinction every other page in the
+        // app makes: the local service being down is a different, more actionable
+        // message than a generic load failure.
+        setSections([]);
+        setLoadError(err instanceof ServerDownError ? 'down' : 'unknown');
+      },
+    );
     return () => {
       cancelled = true;
     };
   }, [script]);
+
+  if (loadError) {
+    return (
+      <div className="rounded-lg border border-paper-edge bg-paper p-6 text-center font-book text-ink-soft shadow-sm">
+        {loadError === 'down' ? t('common.serverDown') : t('common.loadError')}
+      </div>
+    );
+  }
 
   const shown = active ? sections.filter((s) => s.section === active) : sections;
   const loaded = sections.length > 0;
