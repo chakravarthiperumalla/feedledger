@@ -10,9 +10,10 @@ const customers = [
   { id: 1, nameTe: 'కిరణ్', nameEn: 'Kiran', pageNumber: 18, currentBalance: 815000, mobile: '9876543210', village: 'Repalle' },
   { id: 2, nameTe: 'లత', nameEn: 'Latha', pageNumber: 4, currentBalance: -190000, mobile: '9000000000', village: 'Guntur' },
 ];
+// No price field: the feed master holds none, so the sheet has none to prefill from.
 const products = [
-  { id: 7, company: 'CP', name: 'Grower', size: '3mm', bagWeightKg: 25, lastRate: 142000 },
-  { id: 8, company: 'Godrej', name: 'Starter', size: '2mm', bagWeightKg: 25, lastRate: 150000 },
+  { id: 7, company: 'CP', name: 'Grower', size: '3mm', bagWeightKg: 25, unit: 'BAG', currentStock: 100, minimumStock: 10 },
+  { id: 8, company: 'Godrej', name: 'Starter', size: '2mm', bagWeightKg: 40, unit: 'BAG', currentStock: 50, minimumStock: 10 },
 ];
 
 let posted: any[] = [];
@@ -127,41 +128,52 @@ describe('DailySheet', () => {
     expect(screen.queryByText(/^\+ SERVER_ERROR/)).not.toBeInTheDocument();
   });
 
-  it('re-prefills the rate when a different feed is picked', async () => {
+  /**
+   * The customer pricing rule, from the UI side. These three replace the earlier tests
+   * that asserted the opposite -- picking a feed used to prefill the rate from the feed
+   * master's `lastRate`, which is exactly the automatic pricing the shop must not have.
+   */
+  it('leaves the rate empty when a feed is picked, instead of prefilling a price', async () => {
     renderSheet();
     await screen.findByRole('option', { name: 'Godrej Starter 2mm' }); // wait for products to load
     await userEvent.selectOptions(screen.getByTestId('feed'), '7');
-    expect(screen.getByTestId('rate')).toHaveValue(1420);
+    expect(screen.getByTestId('rate')).toHaveValue(null);
 
     await userEvent.selectOptions(screen.getByTestId('feed'), '8');
-    expect(screen.getByTestId('rate')).toHaveValue(1500);
+    expect(screen.getByTestId('rate')).toHaveValue(null);
   });
 
-  it('does not overwrite a rate the shopkeeper typed by hand when the feed changes', async () => {
+  it('never overwrites a hand-typed rate when the feed changes', async () => {
     renderSheet();
-    await screen.findByRole('option', { name: 'Godrej Starter 2mm' }); // wait for products to load
+    await screen.findByRole('option', { name: 'Godrej Starter 2mm' });
     await userEvent.selectOptions(screen.getByTestId('feed'), '7');
-    expect(screen.getByTestId('rate')).toHaveValue(1420);
-
-    await userEvent.clear(screen.getByTestId('rate'));
-    await userEvent.type(screen.getByTestId('rate'), '1600');
+    await userEvent.type(screen.getByTestId('rate'), '2450');
 
     await userEvent.selectOptions(screen.getByTestId('feed'), '8');
-    expect(screen.getByTestId('rate')).toHaveValue(1600);
+    expect(screen.getByTestId('rate')).toHaveValue(2450);
   });
 
-  it('resumes prefilling after the rate is cleared, since a blank field is not a chosen rate', async () => {
+  it('posts the hand-typed rate, and starts the next row with the rate blank again', async () => {
     renderSheet();
-    await screen.findByRole('option', { name: 'Godrej Starter 2mm' }); // wait for products to load
+    await userEvent.type(screen.getByTestId('customer'), 'కిర');
+    await userEvent.click(await screen.findByText(/కిరణ్/));
     await userEvent.selectOptions(screen.getByTestId('feed'), '7');
-    expect(screen.getByTestId('rate')).toHaveValue(1420);
+    await userEvent.type(screen.getByTestId('bags'), '10');
+    await userEvent.type(screen.getByTestId('rate'), '2450');
+    await userEvent.click(screen.getByRole('button', { name: /సేవ్ & కొత్తది|Save & New/ }));
 
-    // Clearing the rate to retype it must not permanently disable prefill:
-    // the shopkeeper gets distracted, picks a different feed, and should still
-    // see that feed's rate rather than an empty field.
-    await userEvent.clear(screen.getByTestId('rate'));
-    await userEvent.selectOptions(screen.getByTestId('feed'), '8');
-    expect(screen.getByTestId('rate')).toHaveValue(1500);
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).toMatchObject({ productId: 7, bags: 10, rate: 2450 });
+    // The next sale must start from nothing: yesterday's agreement is not tomorrow's.
+    expect(screen.getByTestId('rate')).toHaveValue(null);
+  });
+
+  it('shows the tons that follow from the bags and the feed’s own bag weight', async () => {
+    renderSheet();
+    await screen.findByRole('option', { name: 'Godrej Starter 2mm' });
+    await userEvent.selectOptions(screen.getByTestId('feed'), '8'); // 40kg bags
+    await userEvent.type(screen.getByTestId('bags'), '25');
+    expect(await screen.findByTestId('tons')).toHaveTextContent('1.000');
   });
 
   it('labels a customer in credit with a tag in the picker dropdown, instead of a bare minus sign', async () => {

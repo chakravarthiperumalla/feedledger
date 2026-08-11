@@ -12,6 +12,8 @@
     "addCustomer": "Add Customer",
     "payments": "Payments",
     "products": "Feeds",
+    "suppliers": "Suppliers",
+    "purchaseReport": "Purchase Report",
     "settings": "Settings"
   },
   "index": {
@@ -37,6 +39,7 @@
     "voided": "Voided",
     "types": {
       "SALE": "Sale",
+      "PURCHASE": "Purchase",
       "PAYMENT": "Payment",
       "OPENING": "Opening balance",
       "ADJUSTMENT": "Adjustment"
@@ -56,7 +59,36 @@
     "name": "Feed name",
     "size": "Size",
     "bagWeightKg": "Bag weight (kg)",
-    "duplicate": "That feed already exists."
+    "unit": "Unit",
+    "productCode": "Product code",
+    "currentStock": "Current stock",
+    "minimumStock": "Minimum stock",
+    "lowStock": "Below minimum",
+    "noPrice": "Feed master holds no price — the rate is entered on each sale.",
+    "duplicate": "That feed already exists.",
+    "duplicateCode": "That product code is already used."
+  },
+  "supplier": {
+    "title": "Suppliers",
+    "name": "Supplier name",
+    "address": "Address",
+    "openingBalance": "Opening balance",
+    "owed": "Owed to supplier",
+    "statement": "Supplier statement",
+    "none": "No suppliers yet — one is created the first time you record a purchase.",
+    "notFound": "This supplier could not be found."
+  },
+  "purchase": {
+    "supplier": "Supplier",
+    "rate": "Purchase rate",
+    "newSupplier": "Create new supplier",
+    "duplicate": "The same amount was already entered for this supplier today. Continue?",
+    "report": "Purchase report",
+    "from": "From",
+    "to": "To",
+    "totalBags": "Total bags",
+    "totalAmount": "Total value",
+    "noRows": "No purchases in this period."
   },
   "settings": {
     "shopName": "Shop name",
@@ -75,6 +107,11 @@
     "customer": "Customer",
     "type": "Type",
     "feed": "Feed",
+    "mode": "Entry type",
+    "modes": {
+      "SALES": "Sales Payment",
+      "PURCHASE": "Purchase Payment"
+    },
     "save": "Save",
     "saveNew": "Save & New",
     "newCustomer": "Create new customer",

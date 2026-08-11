@@ -13,9 +13,9 @@ async function aCustomer() {
   return res.body;
 }
 
-async function aProduct() {
+async function aProduct(currentStock = 0) {
   return prisma.feedProduct.create({
-    data: { company: 'CP', name: 'Grower', size: '3mm', bagWeightKg: 25, lastRate: 142000 },
+    data: { company: 'CP', name: 'Grower', size: '3mm', bagWeightKg: 25, currentStock },
   });
 }
 
@@ -152,7 +152,13 @@ describe('POST /api/entries', () => {
     expect(await prisma.counter.count()).toBe(0);
   });
 
-  it('remembers the rate on the product for next time', async () => {
+  /**
+   * The pricing rule, stated as tests. The feed master is product information only:
+   * it holds no sale price, nothing writes one to it, and each sale keeps the rate it
+   * was actually agreed at. These replace an earlier test that asserted the opposite
+   * (the product remembering the last rate charged).
+   */
+  it('never writes a sale rate back onto the feed master', async () => {
     const customer = await aCustomer();
     const product = await aProduct();
     await request(app).post('/api/entries').send({
@@ -160,7 +166,43 @@ describe('POST /api/entries', () => {
       productId: product.id, bags: 10, rate: 1500,
     });
     const after = await prisma.feedProduct.findUnique({ where: { id: product.id } });
-    expect(after!.lastRate).toBe(150000);
+    expect(after).not.toHaveProperty('lastRate');
+    expect(Object.keys(after!)).not.toContain('rate');
+  });
+
+  it('keeps each transaction rate independent for the same customer and feed', async () => {
+    const customer = await aCustomer();
+    const product = await aProduct();
+
+    const today = await request(app).post('/api/entries').send({
+      customerId: customer.id, date: '2026-08-02', type: 'SALE',
+      productId: product.id, bags: 10, rate: 2450,
+    });
+    const tomorrow = await request(app).post('/api/entries').send({
+      customerId: customer.id, date: '2026-08-03', type: 'SALE',
+      productId: product.id, bags: 10, rate: 2520,
+    });
+
+    expect(today.body.entry.rate).toBe(245000);
+    expect(tomorrow.body.entry.rate).toBe(252000);
+    // The earlier row must still read 2450 after the later one was saved -- the
+    // application never rewrites a rate it has already recorded.
+    const first = await prisma.ledgerEntry.findUnique({ where: { id: today.body.entry.id } });
+    expect(first!.rate).toBe(245000);
+  });
+
+  it('takes sold bags out of stock, and puts them back when the sale is voided', async () => {
+    const customer = await aCustomer();
+    const product = await aProduct(100);
+
+    const sale = await request(app).post('/api/entries').send({
+      customerId: customer.id, date: '2026-08-02', type: 'SALE',
+      productId: product.id, bags: 40, rate: 1420,
+    });
+    expect((await prisma.feedProduct.findUnique({ where: { id: product.id } }))!.currentStock).toBe(60);
+
+    await request(app).post(`/api/entries/${sale.body.entry.id}/void`);
+    expect((await prisma.feedProduct.findUnique({ where: { id: product.id } }))!.currentStock).toBe(100);
   });
 });
 

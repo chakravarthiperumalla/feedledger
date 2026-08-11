@@ -8,12 +8,52 @@ const app = createApp();
 describe('products', () => {
   beforeEach(resetDb);
 
-  it('creates a product with its bag weight in kg and rate in paise', async () => {
+  it('creates a product with its bag weight, unit, code and stock levels', async () => {
+    const res = await request(app).post('/api/products').send({
+      company: 'CP', name: 'Grower', size: '3mm', bagWeightKg: 25,
+      unit: 'BAG', productCode: 'CP-GRW-3', currentStock: 120, minimumStock: 20,
+    });
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({
+      bagWeightKg: 25, unit: 'BAG', productCode: 'CP-GRW-3',
+      currentStock: 120, minimumStock: 20, active: true,
+    });
+  });
+
+  /**
+   * The feed master holds product information only. It has no price column, and a client
+   * still sending the old `lastRate` must not be able to create one -- the field is
+   * stripped, so the stored product carries no price of any kind for a sale to inherit.
+   */
+  it('stores no sale price, and ignores a lastRate a stale client still posts', async () => {
     const res = await request(app).post('/api/products').send({
       company: 'CP', name: 'Grower', size: '3mm', bagWeightKg: 25, lastRate: 1420,
     });
     expect(res.status).toBe(201);
-    expect(res.body).toMatchObject({ bagWeightKg: 25, lastRate: 142000, active: true });
+    expect(res.body).not.toHaveProperty('lastRate');
+    expect(Object.keys(res.body).filter((k) => /rate|price/i.test(k))).toEqual(['rateBasis']);
+  });
+
+  it('rejects a duplicate product code', async () => {
+    await request(app).post('/api/products')
+      .send({ company: 'CP', name: 'Grower', size: '3mm', bagWeightKg: 25, productCode: 'X1' });
+    const dup = await request(app).post('/api/products')
+      .send({ company: 'CP', name: 'Starter', size: '2mm', bagWeightKg: 25, productCode: 'X1' });
+    expect(dup.status).toBe(409);
+    expect(dup.body.code).toBe('DUPLICATE_CODE');
+  });
+
+  // The code column is UNIQUE, and SQLite treats two ''s as equal but every NULL as
+  // distinct -- so a blank code must be stored as NULL or the second product left
+  // without a code would collide with the first.
+  it('lets more than one product be saved with no product code', async () => {
+    const a = await request(app).post('/api/products')
+      .send({ company: 'CP', name: 'Grower', size: '3mm', bagWeightKg: 25 });
+    const b = await request(app).post('/api/products')
+      .send({ company: 'CP', name: 'Starter', size: '2mm', bagWeightKg: 25 });
+    expect(a.status).toBe(201);
+    expect(b.status).toBe(201);
+    expect(b.body.productCode).toBeNull();
   });
 
   it('rejects a duplicate company + name + size', async () => {

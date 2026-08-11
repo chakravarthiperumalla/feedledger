@@ -8,6 +8,8 @@ import { IndexLadder } from './pages/IndexLadder';
 import { LedgerPage } from './pages/LedgerPage';
 import { CustomerForm } from './pages/CustomerForm';
 import { Products } from './pages/Products';
+import { Suppliers } from './pages/Suppliers';
+import { PurchaseReport } from './pages/PurchaseReport';
 import { Settings } from './pages/Settings';
 import { Dashboard } from './pages/Dashboard';
 import { GlobalSearch } from './components/GlobalSearch';
@@ -21,6 +23,8 @@ const NAV = [
   // of the shop's migration off the paper book.
   { to: '/customers/new', key: 'nav.addCustomer' },
   { to: '/products', key: 'nav.products' },
+  { to: '/suppliers', key: 'nav.suppliers' },
+  { to: '/reports/purchases', key: 'nav.purchaseReport' },
   { to: '/settings', key: 'nav.settings' },
 ];
 
@@ -92,6 +96,8 @@ export default function App() {
           <Route path="/customers/:id/edit" element={<CustomerForm />} />
           <Route path="/dashboard" element={<Dashboard />} />
           <Route path="/products" element={<Products />} />
+          <Route path="/suppliers" element={<Suppliers />} />
+          <Route path="/reports/purchases" element={<PurchaseReport />} />
           <Route path="/settings" element={<Settings />} />
         </Routes>
       </main>

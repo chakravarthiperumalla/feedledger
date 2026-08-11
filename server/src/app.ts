@@ -9,6 +9,8 @@ import { indexRouter } from './routes/indexLadder.js';
 import { searchRouter } from './routes/search.js';
 import { dashboardRouter } from './routes/dashboard.js';
 import { productsRouter } from './routes/products.js';
+import { suppliersRouter } from './routes/suppliers.js';
+import { purchasesRouter } from './routes/purchases.js';
 import { settingsRouter } from './routes/settings.js';
 import { backupRouter } from './routes/backup.js';
 import { errorHandler } from './lib/errors.js';
@@ -35,6 +37,8 @@ export function createApp() {
   app.use('/api', searchRouter);
   app.use('/api', dashboardRouter);
   app.use('/api', productsRouter);
+  app.use('/api', suppliersRouter);
+  app.use('/api', purchasesRouter);
   app.use('/api', settingsRouter);
   app.use('/api', backupRouter);
 

@@ -120,8 +120,8 @@ export async function refreshBalance(tx: Prisma.TransactionClient, customerId: n
 
 /**
  * The critical path. Creates the customer if needed, writes the entry, refreshes
- * the balance, bumps the invoice counter and remembers the product rate -- all in
- * one transaction, so a failure leaves nothing behind.
+ * the balance, bumps the invoice counter and moves stock -- all in one transaction,
+ * so a failure leaves nothing behind.
  */
 export async function saveEntry(input: EntryInput) {
   return prisma.$transaction(async (tx) => {
@@ -198,8 +198,21 @@ export async function saveEntry(input: EntryInput) {
       },
     });
 
-    if (product && rate !== null && rate > 0) {
-      await tx.feedProduct.update({ where: { id: product.id }, data: { lastRate: rate } });
+    // The rate is NOT written back to the feed master. It was agreed with this customer
+    // for this sale and it lives on this row alone -- the same customer buying the same
+    // feed tomorrow at a different rate must leave today's figure untouched, and the
+    // statement must always show the rate that was actually charged. (This is why
+    // FeedProduct no longer has a `lastRate` column at all.)
+    //
+    // Stock, by contrast, is physical: bags sold have left the shed, so the feed master's
+    // count comes down. Allowed to go negative on purpose -- a shopkeeper who records a
+    // sale before the purchase that supplied it should see a negative figure to correct,
+    // not have the sale rejected mid-entry.
+    if (product && input.bags) {
+      await tx.feedProduct.update({
+        where: { id: product.id },
+        data: { currentStock: { decrement: input.bags } },
+      });
     }
 
     const customer = await refreshBalance(tx, customerId);
@@ -239,6 +252,16 @@ export async function voidEntry(id: number) {
         remarks: `Reversal of ${original.invoiceNo ?? `entry ${original.id}`}`,
       },
     });
+
+    // Put the bags back. Voiding is how a mis-keyed sale is undone, so the stock the
+    // sale took out has to come back with it -- otherwise every correction quietly
+    // shrinks the shed by the mistake's quantity.
+    if (original.productId && original.bags) {
+      await tx.feedProduct.update({
+        where: { id: original.productId },
+        data: { currentStock: { increment: original.bags } },
+      });
+    }
 
     await refreshBalance(tx, original.customerId);
     return { original: marked, reversal };

@@ -8,10 +8,19 @@
 
 export type EntryType = 'SALE' | 'PAYMENT' | 'OPENING' | 'ADJUSTMENT';
 
+/** The purchase-side counterpart. Declared here so LedgerRow can admit both sides. */
+export type PurchaseType = 'PURCHASE' | 'PAYMENT' | 'OPENING' | 'ADJUSTMENT';
+
+/**
+ * A row reduced to what the arithmetic below actually reads. `type` admits both the
+ * sales and purchase vocabularies because every function here works purely off
+ * debit/credit -- the two sides differ only in which helper you hand the row to
+ * (computeBalance vs computeSupplierBalance), never in how a row is shaped.
+ */
 export type LedgerRow = {
   id: number;
   date: string;
-  type: EntryType;
+  type: EntryType | PurchaseType;
   debit: number;
   credit: number;
   voidedAt: Date | null;
@@ -51,6 +60,51 @@ export function withRunningBalance<T extends LedgerRow>(
   let balance = openingPaise;
   return sortEntries(rows).map((r) => {
     balance = balance + r.debit - r.credit;
+    return { ...r, runningBalance: balance };
+  });
+}
+
+/* ---------------------------------------------------------------------------
+ * Purchase side. The shop is the debtor here, so the sign convention is mirrored:
+ * a positive SUPPLIER balance means the SHOP OWES the supplier.
+ * ------------------------------------------------------------------------- */
+
+/**
+ * The mirror of splitAmount. Buying stock on credit increases what the shop owes, so a
+ * purchase lands in CREDIT; paying the supplier reduces it, so a payment lands in DEBIT
+ * -- exactly the opposite of the customer ledger, where a sale is a debit.
+ *
+ * Deliberately a separate function rather than a `side` argument threaded through
+ * splitAmount: the customer path is the hot one and must stay impossible to accidentally
+ * flip, and a caller that picks the wrong helper here fails loudly in tests rather than
+ * booking money against the wrong column with a stray boolean.
+ */
+export function splitPurchaseAmount(type: PurchaseType, amount: number): { debit: number; credit: number } {
+  const naturalCredit = type !== 'PAYMENT';
+  const magnitude = Math.abs(amount);
+
+  if (amount > 0) {
+    return naturalCredit ? { debit: 0, credit: magnitude } : { debit: magnitude, credit: 0 };
+  } else if (amount < 0) {
+    return naturalCredit ? { debit: magnitude, credit: 0 } : { debit: 0, credit: magnitude };
+  } else {
+    return { debit: 0, credit: 0 };
+  }
+}
+
+/** opening + Σcredit − Σdebit — the mirror of computeBalance. */
+export function computeSupplierBalance(openingPaise: number, rows: LedgerRow[]): number {
+  return rows.reduce((bal, r) => bal + r.credit - r.debit, openingPaise);
+}
+
+/** Each purchase row with the supplier balance as it stood after that row was written. */
+export function withSupplierRunningBalance<T extends LedgerRow>(
+  openingPaise: number,
+  rows: T[],
+): (T & { runningBalance: number })[] {
+  let balance = openingPaise;
+  return sortEntries(rows).map((r) => {
+    balance = balance + r.credit - r.debit;
     return { ...r, runningBalance: balance };
   });
 }

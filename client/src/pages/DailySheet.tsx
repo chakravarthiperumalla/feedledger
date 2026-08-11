@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, ApiError, ServerDownError } from '@/lib/api';
-import { formatINR, formatDate, today } from '@/lib/format';
+import { formatINR, formatDate, formatTons, today } from '@/lib/format';
 import { toPaise, multiplyPaise } from '@shared/money';
 import { useT } from '@/i18n';
 import { BookPage } from '@/components/book/BookPage';
@@ -8,13 +8,17 @@ import { LedgerTable, type Column } from '@/components/book/LedgerTable';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { CustomerPicker, type PickedCustomer } from '@/components/CustomerPicker';
+import { PurchaseSheet } from './PurchaseSheet';
 
-type Product = {
-  id: number; company: string; name: string; size: string; bagWeightKg: number; lastRate: number;
+/** Product information only -- deliberately no price field. See routes/products.ts. */
+export type Product = {
+  id: number; company: string; name: string; size: string;
+  bagWeightKg: number; unit: string; currentStock: number; minimumStock: number;
 };
 type SheetRow = {
   id: number; date: string; type: string; invoiceNo: string | null;
-  bags: number | null; amount: number; debit: number; credit: number;
+  bags: number | null; weightKg: number | null; rate: number | null;
+  amount: number; debit: number; credit: number;
   voidedAt: string | null;
   customer: { nameTe: string; nameEn: string; pageNumber: number };
   product: { company: string; name: string; size: string } | null;
@@ -22,7 +26,7 @@ type SheetRow = {
 type PaymentMode = 'CASH' | 'UPI' | 'BANK' | 'CHEQUE';
 const PAYMENT_MODES: PaymentMode[] = ['CASH', 'UPI', 'BANK', 'CHEQUE'];
 
-const EMPTY = { bags: '', rate: '', amount: '', remarks: '' };
+const EMPTY = { invoiceNo: '', bags: '', rate: '', amount: '', remarks: '' };
 
 /**
  * Rupees-typed-as-text -> integer paise for the live preview only. `toPaise` throws on
@@ -51,7 +55,43 @@ function nameFieldForScript(name: string): { nameTe: string } | { nameEn: string
   return TELUGU_CHAR.test(name) ? { nameTe: name } : { nameEn: name };
 }
 
+/**
+ * The two halves of the daily transaction screen. Sales is the default: it is the screen
+ * the shop lives in all day, and a purchase is the occasional delivery.
+ */
+type EntryMode = 'SALES' | 'PURCHASE';
+
 export function DailySheet() {
+  const [mode, setMode] = useState<EntryMode>('SALES');
+  const toggle = <EntryModeToggle mode={mode} onChange={setMode} />;
+  return mode === 'PURCHASE' ? <PurchaseSheet modeToggle={toggle} /> : <SalesSheet modeToggle={toggle} />;
+}
+
+function EntryModeToggle({ mode, onChange }: { mode: EntryMode; onChange: (m: EntryMode) => void }) {
+  const { t } = useT();
+  return (
+    <div className="mb-4 flex gap-2" role="group" aria-label={t('entry.mode')}>
+      {(['SALES', 'PURCHASE'] as const).map((m) => (
+        <button
+          key={m}
+          type="button"
+          data-testid={`mode-${m}`}
+          aria-pressed={mode === m}
+          onClick={() => onChange(m)}
+          className={`rounded-md border px-4 py-2 text-sm font-semibold ${
+            mode === m
+              ? 'border-brand bg-brand text-white'
+              : 'border-paper-edge bg-paper text-ink-soft hover:bg-brand/5'
+          }`}
+        >
+          {t(`entry.modes.${m}`)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function SalesSheet({ modeToggle }: { modeToggle: React.ReactNode }) {
   const { t, lang } = useT();
   const [date, setDate] = useState(today());
   const [sheet, setSheet] = useState<{ entries: SheetRow[]; totals: { sales: number; collections: number } }>({
@@ -65,10 +105,6 @@ export function DailySheet() {
   const [type, setType] = useState<'SALE' | 'PAYMENT'>('SALE');
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('CASH');
   const [form, setForm] = useState(EMPTY);
-  // Tracks whether the shopkeeper edited the rate by hand since the last product pick
-  // or reset. While false, picking a (possibly different) feed re-prefills the rate;
-  // once true, a feed change never silently overwrites what they typed.
-  const [rateTouched, setRateTouched] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Synchronous re-entrancy guard for save(): a ref, not state, because two saves can
   // be triggered in the same tick (a held Ctrl+Enter, a double-click) before React has
@@ -102,9 +138,9 @@ export function DailySheet() {
 
   useEffect(() => { void load(); }, [date]);
   useEffect(() => {
-    // The product list only prefills a rate -- a convenience, not something the sheet
-    // must have to function -- so its own failure is swallowed rather than blocking
-    // the page the way a failed entries fetch does.
+    // The product list names the feeds and gives their bag weight (for the tons figure).
+    // It is a convenience, not something the sheet must have to function, so its own
+    // failure is swallowed rather than blocking the page the way a failed entries fetch does.
     api.get<Product[]>('/api/products').then(setProducts).catch(() => {});
   }, []);
 
@@ -116,15 +152,22 @@ export function DailySheet() {
     type === 'PAYMENT'
       ? safeToPaise(form.amount)
       : multiplyPaise(safeToPaise(form.rate), Number(form.bags) || 0);
+  const selected = products.find((p) => p.id === productId);
+  // Tons follow from the bags and the feed's own bag weight -- shown, never typed, so
+  // the two figures on a row can never disagree.
+  const computedKg = selected && form.bags ? selected.bagWeightKg * Number(form.bags) : null;
 
+  /**
+   * Picking a feed selects the feed. It does NOT fill in a rate.
+   *
+   * This used to prefill from `product.lastRate` -- the rate the previous sale of this
+   * feed happened to be charged at, to whoever bought it. That is exactly the automatic
+   * pricing the shop must not have: the customer's rate is agreed per transaction, and a
+   * prefilled figure is one Enter away from being posted as an agreement that never
+   * happened. The rate field is now always typed by hand, every sale, every time.
+   */
   function pickProduct(id: number | '') {
     setProductId(id);
-    const p = products.find((x) => x.id === id);
-    // Re-prefill from whichever feed is now selected -- picking feed A, auto-filling
-    // its rate, then correcting to feed B must not leave A's rate sitting there to be
-    // posted onto B's sale. A rate the shopkeeper typed by hand is a different case:
-    // once touched, it is never silently overwritten by a later feed change.
-    if (p && !rateTouched) setForm((f) => ({ ...f, rate: String(p.lastRate / 100) }));
   }
 
   function resetRow() {
@@ -134,7 +177,6 @@ export function DailySheet() {
     setNewName(null);
     setProductId('');
     setPaymentMode('CASH');
-    setRateTouched(false);
   }
 
   /** Money on the wire is RUPEES -- everything below posts the raw typed strings/numbers
@@ -163,6 +205,7 @@ export function DailySheet() {
             remarks: form.remarks || undefined,
             confirmDuplicate,
             ...customerRef_,
+            ...(form.invoiceNo ? { invoiceNo: form.invoiceNo } : {}),
             ...(productId !== '' ? { productId } : {}),
             ...(form.bags ? { bags: Number(form.bags) } : {}),
             ...(form.rate ? { rate: Number(form.rate) } : {}),
@@ -173,6 +216,7 @@ export function DailySheet() {
             remarks: form.remarks || undefined,
             confirmDuplicate,
             ...customerRef_,
+            ...(form.invoiceNo ? { invoiceNo: form.invoiceNo } : {}),
             ...(form.amount ? { amount: Number(form.amount) } : {}),
             paymentMode,
           };
@@ -247,11 +291,16 @@ export function DailySheet() {
       key: 'customer', header: t('entry.customer'),
       render: (r) => `${lang === 'en' ? r.customer.nameEn : r.customer.nameTe} · p.${r.customer.pageNumber}`,
     },
+    { key: 'invoice', header: t('ledger.invoice'), render: (r) => r.invoiceNo ?? '' },
     {
       key: 'particulars', header: t('entry.feed'),
       render: (r) => (r.product ? `${r.product.company} ${r.product.name} ${r.product.size}` : t(`ledger.types.${r.type}`)),
     },
     { key: 'bags', header: t('ledger.bags'), align: 'right', render: (r) => r.bags ?? '' },
+    { key: 'tons', header: t('ledger.tons'), align: 'right', render: (r) => formatTons(r.weightKg) },
+    // The rate this row was actually sold at -- read back from the entry itself, which is
+    // the only place it is ever stored.
+    { key: 'rate', header: t('ledger.rate'), align: 'right', render: (r) => (r.rate ? formatINR(r.rate) : '') },
     { key: 'debit', header: t('ledger.debit'), align: 'right', render: (r) => (r.debit ? formatINR(r.debit) : '') },
     { key: 'credit', header: t('ledger.credit'), align: 'right', render: (r) => (r.credit ? formatINR(r.credit) : '') },
   ];
@@ -268,6 +317,8 @@ export function DailySheet() {
         </div>
       }
     >
+      {modeToggle}
+
       <LedgerTable columns={columns} rows={sheet.entries} empty={t('ledger.noEntries')} voidedLabel={t('ledger.voided')} />
 
       {loadError && (
@@ -282,7 +333,7 @@ export function DailySheet() {
         hidden={!!loadError}
         className="mt-4 rounded-md border-2 border-brand bg-brand/5 p-3"
       >
-        <div className="grid grid-cols-1 gap-2 md:grid-cols-6">
+        <div className="grid grid-cols-1 gap-2 md:grid-cols-7">
           <div className="md:col-span-2">
             <CustomerPicker
               inputRef={customerRef}
@@ -307,6 +358,13 @@ export function DailySheet() {
             <option value="PAYMENT">{t('ledger.types.PAYMENT')}</option>
           </select>
 
+          {/* Left blank, the server issues the next number in the FL-YYYY-NNNN series. */}
+          <Input
+            data-testid="invoice"
+            aria-label={t('ledger.invoice')} placeholder={t('ledger.invoice')}
+            value={form.invoiceNo} onChange={(e) => setForm({ ...form, invoiceNo: e.target.value })}
+          />
+
           {type === 'SALE' ? (
             <>
               <select
@@ -327,17 +385,13 @@ export function DailySheet() {
                 aria-label={t('ledger.bags')} type="number" inputMode="numeric" placeholder={t('ledger.bags')}
                 value={form.bags} onChange={(e) => setForm({ ...form, bags: e.target.value })}
               />
+              {/* Always typed by hand, never prefilled — this is the customer's rate for
+                  this sale, not a figure carried over from the feed master or a past row. */}
               <Input
                 data-testid="rate"
                 aria-label={t('ledger.rate')} type="number" inputMode="decimal" placeholder={t('ledger.rate')}
                 value={form.rate}
-                onChange={(e) => {
-                  setForm({ ...form, rate: e.target.value });
-                  // A hand-typed rate is never overwritten by a feed change — but an
-                  // emptied field is not a rate the shopkeeper chose, so clearing it
-                  // hands prefill back to the next feed they pick.
-                  setRateTouched(e.target.value.trim() !== '');
-                }}
+                onChange={(e) => setForm({ ...form, rate: e.target.value })}
               />
             </>
           ) : (
@@ -367,6 +421,11 @@ export function DailySheet() {
           <span data-testid="amount" className="font-book text-2xl font-bold text-brand tabular-nums">
             {formatINR(computedAmount)}
           </span>
+          {computedKg !== null && (
+            <span data-testid="tons" className="text-sm text-ink-soft">
+              {t('ledger.tons')} {formatTons(computedKg)}
+            </span>
+          )}
           <Input
             data-testid="remarks"
             aria-label={t('ledger.remarks')} placeholder={t('ledger.remarks')} className="max-w-xs"

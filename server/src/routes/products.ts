@@ -3,7 +3,6 @@ import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { AppError, notFound } from '../lib/errors.js';
 import { parseBody, parseId } from '../lib/validate.js';
-import { toPaise } from '../../../shared/money.js';
 
 export const productsRouter = Router();
 
@@ -24,12 +23,23 @@ export const productsRouter = Router();
  * until amount calculation is actually taught to honour the basis, with its own tests,
  * the day a real per-ton product shows up.
  */
+/**
+ * No sale price is accepted here, and none is stored -- the feed master is product
+ * information only. A rate belongs to the transaction that agreed it, so it is entered
+ * per sale on the day sheet and read back from the ledger row, never from this table.
+ * A stale client still posting the old `lastRate` field is stripped by this schema
+ * exactly as `rateBasis` is, so the price it sends reaches no column and changes nothing.
+ */
 const productInput = z.object({
   company: z.string().trim().min(1),
   name: z.string().trim().min(1),
   size: z.string().trim().min(1),
   bagWeightKg: z.number().int().positive(),
-  lastRate: z.number().nonnegative().default(0),
+  unit: z.string().trim().min(1).default('BAG'),
+  productCode: z.string().trim().optional(),
+  /** Signed on purpose: a stock correction may legitimately be negative. */
+  currentStock: z.number().int().default(0),
+  minimumStock: z.number().int().nonnegative().default(0),
 });
 
 productsRouter.get('/products', async (req, res, next) => {
@@ -55,9 +65,15 @@ productsRouter.post('/products', async (req, res, next) => {
       },
     });
     if (exists) throw new AppError(409, 'That feed already exists', 'DUPLICATE');
+    if (input.productCode && (await prisma.feedProduct.findUnique({ where: { productCode: input.productCode } }))) {
+      throw new AppError(409, 'That product code is already used', 'DUPLICATE_CODE');
+    }
     res.status(201).json(
       await prisma.feedProduct.create({
-        data: { ...input, lastRate: toPaise(input.lastRate) },
+        // An empty product code must be stored as NULL, not '': the column is UNIQUE, and
+        // SQLite treats every NULL as distinct but two ''s as equal -- so a second product
+        // saved with the field left blank would collide with the first.
+        data: { ...input, productCode: input.productCode || null },
       }),
     );
   } catch (e) {
@@ -70,12 +86,18 @@ productsRouter.patch('/products/:id', async (req, res, next) => {
     const input = parseBody(productInput.partial().extend({ active: z.boolean().optional() }), req.body);
     const id = parseId(req.params.id, 'Product');
     if (!(await prisma.feedProduct.findUnique({ where: { id } }))) throw notFound('Feed');
+    if (input.productCode) {
+      const clash = await prisma.feedProduct.findUnique({ where: { productCode: input.productCode } });
+      if (clash && clash.id !== id) {
+        throw new AppError(409, 'That product code is already used', 'DUPLICATE_CODE');
+      }
+    }
     res.json(
       await prisma.feedProduct.update({
         where: { id },
         data: {
           ...input,
-          ...(input.lastRate !== undefined ? { lastRate: toPaise(input.lastRate) } : {}),
+          ...(input.productCode !== undefined ? { productCode: input.productCode || null } : {}),
         },
       }),
     );

@@ -36,19 +36,91 @@ model Customer {
   @@index([mobile])
 }
 
+/**
+ * Product information ONLY. This table deliberately holds no sale price: a customer's
+ * rate is agreed per transaction and lives on the ledger row that recorded it, never
+ * here. (The `lastRate` column this model used to carry was exactly that forbidden
+ * default price -- it was prefilled into every sale and rewritten after each one.)
+ * `purchaseRate` on a PurchaseEntry is the shop's own cost and is likewise per-entry.
+ */
 model FeedProduct {
   id          Int     @id @default(autoincrement())
   company     String
   name        String
   size        String
   bagWeightKg Int
-  lastRate    Int     @default(0)
+  unit        String  @default("BAG")
+  productCode String? @unique
+  /** Both stock levels are counted in whole bags. */
+  currentStock Int    @default(0)
+  minimumStock Int    @default(0)
   rateBasis   String  @default("PER_BAG")
   active      Boolean @default(true)
 
-  entries LedgerEntry[]
+  entries   LedgerEntry[]
+  purchases PurchaseEntry[]
 
   @@unique([company, name, size])
+}
+
+/**
+ * Who the shop buys feed FROM. Deliberately a separate table from Customer rather than
+ * a flag on it: the two have opposite balance signs (see Supplier.currentBalance), do
+ * not share the alphabetical index/page-number scheme the customer book is built on,
+ * and a mill that is also a customer must keep its two balances apart.
+ */
+model Supplier {
+  id             Int      @id @default(autoincrement())
+  name           String
+  mobile         String?
+  address        String?
+  gstin          String?
+  notes          String?
+  openingBalance Int      @default(0)
+  /** Positive means the SHOP OWES the supplier -- the mirror of Customer.currentBalance. */
+  currentBalance Int      @default(0)
+  status         String   @default("ACTIVE")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  purchases PurchaseEntry[]
+
+  @@index([name])
+  @@index([mobile])
+}
+
+/**
+ * The purchase-side mirror of LedgerEntry. Kept as its own table rather than a `side`
+ * column on LedgerEntry because every consumer of LedgerEntry -- the customer index,
+ * the day sheet totals, the dashboard outstanding figure -- would otherwise have to
+ * remember to filter purchases out, and any that forgot would silently book the shop's
+ * own buying as customer trade.
+ */
+model PurchaseEntry {
+  id           Int          @id @default(autoincrement())
+  supplierId   Int
+  supplier     Supplier     @relation(fields: [supplierId], references: [id])
+  date         String
+  type         String
+  invoiceNo    String?
+  productId    Int?
+  product      FeedProduct? @relation(fields: [productId], references: [id])
+  bags         Int?
+  weightKg     Int?
+  /** The rate actually paid on THIS purchase, in paise. Never copied to FeedProduct. */
+  rate         Int?
+  amount       Int
+  debit        Int          @default(0)
+  credit       Int          @default(0)
+  paymentMode  String?
+  remarks      String?
+  createdAt    DateTime     @default(now())
+  voidedAt     DateTime?
+  reversalOfId Int?
+
+  @@index([supplierId, date])
+  @@index([date])
+  @@index([invoiceNo])
 }
 
 model LedgerEntry {

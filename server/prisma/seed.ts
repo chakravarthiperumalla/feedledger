@@ -2,11 +2,16 @@ import { PrismaClient } from '@prisma/client';
 
 const prisma = new PrismaClient();
 
+/**
+ * Product information only -- no price. A sale rate is agreed per customer per
+ * transaction and is typed in on the day sheet; seeding one here would be exactly the
+ * default price the feed master is not allowed to hold.
+ */
 const PRODUCTS = [
-  { company: 'CP', name: 'Grower', size: '3mm', bagWeightKg: 25, lastRate: 142000 },
-  { company: 'CP', name: 'Starter', size: '2mm', bagWeightKg: 25, lastRate: 148000 },
-  { company: 'Godrej', name: 'Grower', size: '3mm', bagWeightKg: 40, lastRate: 212000 },
-  { company: 'Avanti', name: 'Finisher', size: '4mm', bagWeightKg: 40, lastRate: 205000 },
+  { company: 'CP', name: 'Grower', size: '3mm', bagWeightKg: 25, unit: 'BAG', productCode: 'CP-GRW-3' },
+  { company: 'CP', name: 'Starter', size: '2mm', bagWeightKg: 25, unit: 'BAG', productCode: 'CP-STR-2' },
+  { company: 'Godrej', name: 'Grower', size: '3mm', bagWeightKg: 40, unit: 'BAG', productCode: 'GJ-GRW-3' },
+  { company: 'Avanti', name: 'Finisher', size: '4mm', bagWeightKg: 40, unit: 'BAG', productCode: 'AV-FIN-4' },
 ];
 
 const SETTINGS = [

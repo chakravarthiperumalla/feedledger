@@ -58,12 +58,54 @@ rather than creating a second one.
 
 ## Daily use
 
-- **Daily Sheet** (`/daily`) — the fast screen. Enter moves to the next field,
-  Ctrl+Enter saves and starts a new row, Esc clears it. Typing a name that does
-  not exist offers to create the customer.
+- **Daily Sheet** (`/daily`) — the fast screen, in two halves you switch between at
+  the top: **Sales Payment** (what you sell to customers) and **Purchase Payment**
+  (what you buy from suppliers). Enter moves to the next field, Ctrl+Enter saves and
+  starts a new row, Esc clears it. Typing a name that does not exist offers to create
+  the customer — or, on the purchase side, the supplier.
 - **Index** (`/index`) — the alphabet ladder, Telugu or English. Click a name to
   open that customer's ledger page.
+- **Feeds** (`/products`) — the feed master: what each product is, its bag weight,
+  unit, product code and stock levels.
+- **Suppliers** (`/suppliers`) — the mills and dealers you buy from, and what the
+  shop still owes each of them.
+- **Purchase Report** (`/reports/purchases`) — what was bought over a period,
+  grouped by feed. Defaults to the current month.
 - **`/`** anywhere opens global search.
+
+## Pricing: there is no automatic price
+
+This is a rule, not a preference, and the code enforces it in both directions:
+
+- The **feed master holds no sale price**. It describes the product; it has no price
+  column at all, and nothing can create one.
+- **Every sale's rate is typed by hand.** Picking a feed does not prefill a rate.
+  Selling the same feed to the same customer at ₹2,450 today and ₹2,520 tomorrow
+  stores both rates independently, on their own ledger rows.
+- **Nothing ever rewrites a rate already recorded.** A customer's statement always
+  shows the rate that was actually charged on that row.
+
+Purchase rates work the same way: the rate paid on a delivery lives on that purchase
+entry and is never copied onto the feed master.
+
+## Purchases, suppliers and stock
+
+Saving a **purchase** posts to the supplier's ledger, raises the feed's stock by the
+bags delivered, and feeds the purchase report. Saving a **payment to a supplier**
+settles what is owed and deliberately moves no stock.
+
+Supplier balances run the opposite way to customers': a positive supplier balance
+means the *shop owes the mill*, whereas a positive customer balance means the
+customer owes the shop.
+
+Stock also comes **down** when a sale records bags — otherwise the figure would only
+ever climb and the minimum-stock warning could never fire. Voiding either kind of
+entry puts the stock back. Stock is allowed to go negative: a shopkeeper who records
+a sale before the purchase that supplied it should see a figure to correct, not have
+the entry refused mid-row.
+
+A feed is flagged for reorder when its stock is at or below its minimum. A minimum of
+`0` means no reorder level has been set, and is never flagged.
 
 ## Backups
 
@@ -88,7 +130,7 @@ three fields alongside the existing `files` list and warn the shopkeeper when
 ```bash
 npm test               # server + client, from the repo root
 npm run typecheck      # tsc --noEmit for both workspaces
-npm test --workspace=server   # balance math, index sections, APIs
+npm test --workspace=server   # balance math, index sections, purchases, APIs
 npm test --workspace=client   # i18n, pages
 npx playwright test           # end-to-end
 ```

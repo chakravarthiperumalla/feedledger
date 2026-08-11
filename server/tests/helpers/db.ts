@@ -23,6 +23,10 @@ export async function resetDb() {
   assertTestDatabase();
   await prisma.ledgerEntry.deleteMany();
   await prisma.customer.deleteMany();
+  // Purchases reference both Supplier and FeedProduct, so they go first -- otherwise the
+  // supplier delete below trips the foreign key and every test after it inherits the mess.
+  await prisma.purchaseEntry.deleteMany();
+  await prisma.supplier.deleteMany();
   await prisma.feedProduct.deleteMany();
   await prisma.counter.deleteMany();
   await prisma.setting.deleteMany();
